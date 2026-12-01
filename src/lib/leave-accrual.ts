@@ -30,6 +30,25 @@ function monthsBetween(fromYm: string | null, toYm: string): number {
 }
 
 /**
+ * The `lastAccrualMonth` to stamp on a re-baselined LeaveBalance row so that
+ * the next accrual run CREDITS `from`'s own month: the month immediately
+ * before it.
+ *
+ * Use this anywhere an EXISTING row is reset to a fresh start (rehire). A
+ * NULL marker is NOT equivalent: an existing row with a NULL marker falls
+ * into the null-stamp branch of accrueLeavesForUser below, which stamps the
+ * current month and credits NOTHING — so the person silently loses the month
+ * they restarted in, while a brand-new joiner (no row at all) takes the
+ * insert branch and is credited for it. That asymmetry cost a real rehire a
+ * Sick Leave day in Sep 2026.
+ */
+export function accrualMarkerBefore(from: Date): string {
+  const y = from.getUTCFullYear();
+  const m = from.getUTCMonth(); // 0-11 — already the PREVIOUS month's number
+  return m === 0 ? `${y - 1}-12` : `${y}-${String(m).padStart(2, "0")}`;
+}
+
+/**
  * Run accrual for one user. Safe to call from API routes — fire-and-forget
  * style. Returns the number of monthly credits applied (0 if nothing changed).
  *

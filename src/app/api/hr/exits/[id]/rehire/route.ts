@@ -18,8 +18,10 @@
 //      using the existing new-joiner paths (no special-casing anywhere)
 //   5. leave balances for the CURRENT year reset to a fresh entitlement:
 //      usedDays / pendingDays zeroed, totalDays re-seeded from the assigned
-//      leave policy. The previous stint's consumption (and any carry-over
-//      that was encashed at F&F) must not follow them into the new one.
+//      leave policy, and lastAccrualMonth stamped to the month BEFORE the
+//      rejoin so monthly accrual credits the rejoin month itself. The
+//      previous stint's consumption (and any carry-over that was encashed at
+//      F&F) must not follow them into the new one.
 //
 // The old employee code, documents, payslips and attendance history are all
 // kept — those belong to the person, not to the stint.
@@ -28,6 +30,7 @@ import prisma from "@/lib/prisma";
 import { requireAuth, resolveUserId, serverError } from "@/lib/api-auth";
 import { isHRAdmin } from "@/lib/api-auth";
 import { writeAuditLog } from "@/lib/audit-log";
+import { accrualMarkerBefore } from "@/lib/leave-accrual";
 
 export const dynamic = "force-dynamic";
 
@@ -126,12 +129,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // 3. leave balances restart: wipe this year's consumption, re-seed the
       //    entitlement. Types outside the policy are zeroed rather than
       //    deleted so the Leave Balances matrix keeps its shape.
+      //
+      //    The marker is stamped to the month BEFORE the rejoin, never NULL.
+      //    These rows survive from the previous stint, so accrual sees an
+      //    EXISTING row: a NULL marker sends it down the null-stamp branch,
+      //    which stamps the current month and credits nothing, eating the
+      //    rejoin month. A real new joiner has no row and gets credited via
+      //    the insert branch — this makes the rehire match that.
       await tx.$executeRawUnsafe(
         `UPDATE "LeaveBalance"
             SET "usedDays" = 0, "pendingDays" = 0, "totalDays" = 0,
-                "lastAccrualMonth" = NULL, "updatedAt" = NOW()
+                "lastAccrualMonth" = $3, "updatedAt" = NOW()
           WHERE "userId" = $1 AND year = $2`,
-        userId, year,
+        userId, year, accrualMarkerBefore(rejoin),
       );
       for (const e of policyEntries) {
         // `updatedAt` must be written explicitly: Prisma's @updatedAt is
@@ -139,12 +149,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         // the NOT NULL constraint.
         await tx.$executeRawUnsafe(
           `INSERT INTO "LeaveBalance"
-             ("userId","leaveTypeId",year,"totalDays","usedDays","pendingDays","createdAt","updatedAt")
-           VALUES ($1,$2,$3,$4,0,0,NOW(),NOW())
+             ("userId","leaveTypeId",year,"totalDays","usedDays","pendingDays","lastAccrualMonth","createdAt","updatedAt")
+           VALUES ($1,$2,$3,$4,0,0,$5,NOW(),NOW())
            ON CONFLICT ("userId","leaveTypeId",year)
            DO UPDATE SET "totalDays" = EXCLUDED."totalDays", "usedDays" = 0, "pendingDays" = 0,
-                         "lastAccrualMonth" = NULL, "updatedAt" = NOW()`,
-          userId, e.leaveTypeId, year, e.daysPerYear,
+                         "lastAccrualMonth" = EXCLUDED."lastAccrualMonth", "updatedAt" = NOW()`,
+          userId, e.leaveTypeId, year, e.daysPerYear, accrualMarkerBefore(rejoin),
         );
       }
 
