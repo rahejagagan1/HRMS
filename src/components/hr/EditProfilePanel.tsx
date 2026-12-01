@@ -1120,24 +1120,6 @@ export default function EditProfilePanel({ userId, user, managers, canSeeSalary 
             />
           </div>
           <div>
-            <label className={cls.label}>Attendance Capture Scheme</label>
-            <CustomSelect
-              listKey="attendanceCaptureScheme"
-              defaults={["On-Site", "Remote", "Hybrid"]}
-              value={work.attendanceCaptureScheme}
-              onChange={(v) => setWork((w) => {
-                // Reverse leg of the cascade — keep Time Tracking
-                // Policy aligned with whichever capture scheme HR
-                // picks.
-                const next: typeof w = { ...w, attendanceCaptureScheme: v };
-                if (v === "On-Site") next.timeTrackingPolicy = "On-Site Capture";
-                else if (v === "Remote") next.timeTrackingPolicy = "Remote Capture";
-                else if (v === "Hybrid") next.timeTrackingPolicy = "Hybrid Capture";
-                return next;
-              })}
-            />
-          </div>
-          <div>
             <label className={cls.label}>Cost Center</label>
             {/* Editable per-employee since we run two brands. Defaults
                 offered are the canonical NB Media + YT Labs values; HR

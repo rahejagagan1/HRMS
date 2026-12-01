@@ -170,10 +170,10 @@ export async function GET() {
       //               km away from the office flips to "Remote" so the
       //               row stops contradicting its own off-site badge.
       const profileWl = (u.employeeProfile?.workLocation ?? "").toLowerCase();
-      const profileCs = ((u.employeeProfile as any)?.attendanceCaptureScheme ?? "").toLowerCase();
       const profileBu = (u.employeeProfile as any)?.businessUnit ?? null;
-      const isClassifiedRemote = profileWl === "remote" || profileCs === "remote";
-      const isClassifiedHybrid = profileWl === "hybrid" || profileCs === "hybrid";
+      // workLocation is the single source of truth for office/remote/hybrid.
+      const isClassifiedRemote = profileWl === "remote";
+      const isClassifiedHybrid = profileWl === "hybrid";
 
       // Re-evaluate the office geofence against the employee's
       // businessUnit so YT Labs employees are checked against the

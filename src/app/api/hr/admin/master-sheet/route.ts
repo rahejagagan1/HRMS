@@ -408,33 +408,39 @@ async function addLeaveBalancesSheet(wb: ExcelJS.Workbook, brand: BrandFilter, s
       user:      { select: { name: true, email: true, employeeProfile: { select: { employeeId: true, department: true } }, isActive: true } },
       leaveType: { select: { name: true, code: true } },
     },
-    orderBy: [{ user: { name: "asc" } }, { leaveType: { name: "asc" } }],
+    // year asc so the latest year's row wins when pivoting below.
+    orderBy: [{ user: { name: "asc" } }, { year: "asc" }],
   });
+  // One row per employee, one column per leave type holding the available days.
+  const rows = new Map<number, Record<string, string | number>>();
+  const types = new Set<string>();
+  for (const b of balances) {
+    if (!b.user?.isActive || !b.leaveType) continue;
+    const type = b.leaveType.name;
+    types.add(type);
+    let row = rows.get(b.userId);
+    if (!row) {
+      row = {
+        hrm:  b.user.employeeProfile?.employeeId ?? "",
+        name: b.user.name ?? "",
+        dept: b.user.employeeProfile?.department ?? "",
+      };
+      rows.set(b.userId, row);
+    }
+    row[`t:${type}`] = Number(b.totalDays ?? 0) - Number(b.usedDays ?? 0) - Number(b.pendingDays ?? 0);
+  }
+  // Casual + Sick first, the rest alphabetical.
+  const rank = (t: string) => (t === "Casual Leave" ? 0 : t === "Sick Leave" ? 1 : 2);
+  const typeCols = [...types].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+
   const ws = wb.addWorksheet("Leave Balances");
   ws.columns = [
-    { header: "HRM No.",     key: "hrm",      width: 10 },
-    { header: "Employee",    key: "name",     width: 22 },
-    { header: "Department",  key: "dept",     width: 22 },
-    { header: "Leave Type",  key: "type",     width: 22 },
-    { header: "Total",       key: "total",    width: 10 },
-    { header: "Used",        key: "used",     width: 10 },
-    { header: "Pending",     key: "pending",  width: 10 },
-    { header: "Available",   key: "avail",    width: 10 },
+    { header: "HRM No.",    key: "hrm",  width: 10 },
+    { header: "Employee",   key: "name", width: 22 },
+    { header: "Department", key: "dept", width: 22 },
+    ...typeCols.map((t) => ({ header: t, key: `t:${t}`, width: 14 })),
   ];
-  for (const b of balances) {
-    if (!b.user?.isActive) continue;
-    const total   = Number(b.totalDays   ?? 0);
-    const used    = Number(b.usedDays    ?? 0);
-    const pending = Number(b.pendingDays ?? 0);
-    ws.addRow({
-      hrm:    b.user?.employeeProfile?.employeeId ?? "",
-      name:   b.user?.name ?? "",
-      dept:   b.user?.employeeProfile?.department ?? "",
-      type:   b.leaveType?.name ?? "",
-      total, used, pending,
-      avail: total - used - pending,
-    });
-  }
+  for (const row of rows.values()) ws.addRow(row);
   styleSheet(ws);
 }
 
