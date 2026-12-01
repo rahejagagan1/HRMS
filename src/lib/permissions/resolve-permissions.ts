@@ -41,7 +41,17 @@ async function rawPerms(whereClause: string, arg: string | number): Promise<Perm
        JOIN "Designation" dg            ON dg."id" = u."designationId"
        JOIN "DesignationPermission" dp  ON dp."designationId" = dg."id"
        JOIN "Permission" pm             ON pm."id" = dp."permissionId"
-       WHERE ${whereClause}`,
+       WHERE ${whereClause}
+       UNION
+       -- Being someone's reporting manager IS the manager grant: anyone with
+       -- an active direct report gets My Team + the approvals queue (those
+       -- APIs already scope by managerId), and loses it when the last report
+       -- moves away — unless the designation grants it anyway.
+       SELECT k."key"
+       FROM "User" u
+       CROSS JOIN (VALUES ('VIEW_MY_TEAM'), ('APPROVE_TEAM_REQUESTS')) AS k("key")
+       WHERE ${whereClause}
+         AND EXISTS (SELECT 1 FROM "User" r WHERE r."managerId" = u."id" AND r."isActive")`,
       arg
     );
     return rows.map((r) => r.key as Permission);
