@@ -572,7 +572,16 @@ export async function PUT(req: NextRequest) {
         finalClockOut = rawOut!;
       }
 
-      const totalMin = Math.max(0, Math.round((finalClockOut.getTime() - finalClockIn.getTime()) / 60000));
+      // Approved TODAY while the person is still clocked in (real clock-in, no
+      // clock-out, none requested): they haven't missed a clock-out — they're
+      // still at work. Keep the day OPEN so their real clock-out (web or
+      // biometric) still records, instead of stamping 23:59 mid-shift. The
+      // nightly missed-clock-out sweep handles it if they never clock out.
+      const stillOpen = realIn !== null && realOut === null && reqOut === null
+        && dateOnly.getTime() === istTodayDateOnly().getTime();
+      const outToSave: Date | null = stillOpen ? null : finalClockOut;
+
+      const totalMin = stillOpen ? 0 : Math.max(0, Math.round((finalClockOut.getTime() - finalClockIn.getTime()) / 60000));
       // Regularization is a whole-day override: collapse the sessions
       // list to a single regularized session so the parent's total and
       // sessions[] stay coherent. Done in a transaction with the upsert.
@@ -584,11 +593,11 @@ export async function PUT(req: NextRequest) {
           where: { userId_date: { userId: reg.userId, date: dateOnly } },
           create: {
             userId: reg.userId, date: dateOnly,
-            clockIn: finalClockIn, clockOut: finalClockOut,
+            clockIn: finalClockIn, clockOut: outToSave,
             status: "present", totalMinutes: totalMin, isRegularized: true,
           },
           update: {
-            clockIn: finalClockIn, clockOut: finalClockOut,
+            clockIn: finalClockIn, clockOut: outToSave,
             status: "present", totalMinutes: totalMin, isRegularized: true,
           },
         });
@@ -599,7 +608,7 @@ export async function PUT(req: NextRequest) {
         );
         await tx.$executeRawUnsafe(
           `INSERT INTO "AttendanceSession" ("attendanceId","clockIn","clockOut") VALUES ($1, $2, $3)`,
-          upserted.id, finalClockIn, finalClockOut,
+          upserted.id, finalClockIn, outToSave,
         );
       });
     }
