@@ -1107,7 +1107,6 @@ export default function EmployeeDetailPage() {
                         <KV label="Attendance Number"               value={p.attendanceNumber || p.employeeId} />
                         <KV label="Attendance Time Tracking Policy" value={p.timeTrackingPolicy} />
                         <KV label="Attendance Penalisation Policy"  value={p.penalizationPolicy} />
-                        <KV label="Attendance Capture Scheme"       value={p.attendanceCaptureScheme} />
                       </Grid3>
                     </DetailCard>
 
@@ -1620,7 +1619,6 @@ export default function EmployeeDetailPage() {
               { key: "attendanceNumber",        label: "Attendance Number" },
               { key: "timeTrackingPolicy",      label: "Attendance Time Tracking Policy", type: "select", options: ["On-Site Capture", "Remote Capture", "Hybrid Capture", "None"] },
               { key: "penalizationPolicy",      label: "Attendance Penalisation Policy",  type: "select", options: ["Default", "Strict", "Lenient", "None"] },
-              { key: "attendanceCaptureScheme", label: "Attendance Capture Scheme",       type: "select", options: ["On-Site", "Remote", "Hybrid"] },
             ]}
             onFieldChange={(key, value): Record<string, string> | void => {
               // ── Time Tracking Policy ↔ Attendance Capture Scheme ──
@@ -1635,11 +1633,6 @@ export default function EmployeeDetailPage() {
                 if (value === "Remote Capture")  return { attendanceCaptureScheme: "Remote"  };
                 if (value === "Hybrid Capture")  return { attendanceCaptureScheme: "Hybrid"  };
                 if (value === "None")            return { attendanceCaptureScheme: "", penalizationPolicy: "None" };
-              }
-              if (key === "attendanceCaptureScheme") {
-                if (value === "On-Site") return { timeTrackingPolicy: "On-Site Capture" };
-                if (value === "Remote")  return { timeTrackingPolicy: "Remote Capture"  };
-                if (value === "Hybrid")  return { timeTrackingPolicy: "Hybrid Capture"  };
               }
               // ── Weekly Off Policy → Leave Plan ──
               // 6-day-week schedules (Sunday Only) typically belong to

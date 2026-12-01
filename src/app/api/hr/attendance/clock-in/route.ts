@@ -261,6 +261,26 @@ export async function POST(req: NextRequest) {
       return side === null || side === punchHalf;   // null = full-day WFH
     });
     const isRemote = wfhCoversPunch || wl === "remote" || wl === "hybrid";
+
+    // Office employees clock IN only on the biometric terminal
+    // (device-punch.ts). Web clock-in opens up for them only when they're
+    // not expected at the office: a WFH covering this half, or an On-Duty
+    // today (pending counts, same as everywhere else). Clock-OUT stays open
+    // on both. The ?desktop= overrides deliberately do NOT skip this — the
+    // codes aren't secret; a missed scan goes through regularization.
+    if (!isRemote && user?.isDeveloper !== true) {
+      const odToday = await prisma.onDutyRequest.findFirst({
+        where: { userId, date: today, status: { notIn: ["rejected", "cancelled"] } },
+        select: { id: true },
+      });
+      if (!odToday) {
+        logDeny(req, userId, "biometric_only");
+        return NextResponse.json(
+          { error: "Office employees clock in on the biometric machine. Web clock-in is available only on WFH or On-Duty days.", code: "biometric_only" },
+          { status: 403 },
+        );
+      }
+    }
     // Office geofence — compute distance + atOffice flag now so the
     // attendance dashboard can render a reliable "At Office" badge
     // independent of Nominatim's address text. Brand-aware: YT Labs

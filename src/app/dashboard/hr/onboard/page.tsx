@@ -1431,21 +1431,6 @@ export default function OnboardEmployeePage() {
                 <CustomSelect listKey="penalizationPolicy" defaults={["Default", "Strict", "Lenient", "None"]}
                   value={form.penalizationPolicy} onChange={v => set("penalizationPolicy", v)} />
               </Field>
-              <Field label="Attendance Capture Scheme">
-                <Select v={form.attendanceCaptureScheme}
-                  set={v => {
-                    // Reverse leg of the cascade — keep Time Tracking
-                    // Policy aligned with the capture scheme.
-                    setForm(f => {
-                      const next = { ...f, attendanceCaptureScheme: v };
-                      if (v === "On-Site") next.timeTrackingPolicy = "On-Site Capture";
-                      else if (v === "Remote") next.timeTrackingPolicy = "Remote Capture";
-                      else if (v === "Hybrid") next.timeTrackingPolicy = "Hybrid Capture";
-                      return next;
-                    });
-                  }}
-                  opts={["On-Site", "Remote", "Hybrid"]} />
-              </Field>
               <Field label="Cost Center">
                 <CustomSelect listKey="costCenter" defaults={["NB Media", "YT Labs"]}
                   value={form.costCenter} onChange={v => set("costCenter", v)} />
@@ -1729,7 +1714,6 @@ export default function OnboardEmployeePage() {
                   <ReviewRow label="Enable onboarding"  value={form.enableOnboarding ? "Yes" : "No"} />
                   <ReviewRow label="Shift"              value={reviewShiftName} />
                   <ReviewRow label="Weekly off"         value={form.weeklyOff} />
-                  <ReviewRow label="Attendance scheme"  value={form.attendanceCaptureScheme} />
                   <ReviewRow label="Cost center"        value={form.costCenter} />
                   <ReviewRow label="Notice period"      value={form.noticePeriodDays ? `${form.noticePeriodDays} days` : ""} />
                 </div>

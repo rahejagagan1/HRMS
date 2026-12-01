@@ -821,11 +821,6 @@ export default function AttendanceDashboardPanel({
                   • atOffice !== false           → already in office or no GPS
                   • locationMode !== "office"    → punch recorded as remote
                   • workLocation = remote/hybrid → org policy is remote
-                  • attendanceCaptureScheme =
-                       remote/hybrid             → capture mode is remote
-                       (often the only field
-                       HR updates for fully-
-                       remote workers)
                   • wfhToday = true              → approved WFH for today
                 Together those gates collapse the banner to a clean
                 "office workers who clocked in from somewhere unexpected"
@@ -838,8 +833,6 @@ export default function AttendanceDashboardPanel({
                 if (r.wfhToday)                         return false;
                 const wl = (r.workLocation ?? "").toLowerCase();
                 if (wl === "remote" || wl === "hybrid") return false;
-                const cs = (r.attendanceCaptureScheme ?? "").toLowerCase();
-                if (cs === "remote" || cs === "hybrid") return false;
                 return true;
               });
               if (offSite.length === 0) return null;
