@@ -183,7 +183,7 @@ export async function GET(req: NextRequest) {
         warnings.push({
           userId: t.userId, userName: t.userName ?? String(t.userId), date: t.date,
           kind: "status_mismatch",
-          detail: `Status is "${t.status}" but the row's own note says "${t.expectedStatus}" was applied — changed outside the app?`,
+          detail: `Auto-LOP charged "${t.expectedStatus}" here, but the status is now "${t.status}" with no waive on record — check how it was cleared; if the day is genuinely covered, use LOP waive.`,
         });
       }
 

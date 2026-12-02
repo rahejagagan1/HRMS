@@ -319,9 +319,13 @@ export async function priceMissedSwipes(opts: {
 /**
  * Rows whose own note says a penalty was applied but whose status no longer
  * carries it — the fingerprint an out-of-band revert (raw SQL edit) leaves
- * behind, since no code path in the app downgrades a penalty status while
- * keeping the auto-LOP note. isRegularized=true rows are excluded: the
- * audited waive path clears penalties legitimately.
+ * behind. Excluded, because the app clears penalties there legitimately:
+ *   • isRegularized=true — the audited waive / regularization path;
+ *   • on_leave with an APPROVED leave covering the date — a leave approved
+ *     after auto-LOP flips the day to on_leave + refunds the LWP but keeps
+ *     the old note (4 false alarms in Nov 2026);
+ *   • missed_clock_out — payroll re-prices every one via priceMissedSwipes,
+ *     so a reverted penalty there can't become a free day.
  */
 export async function findTamperedRows(opts: { firstDay: Date; lastDay: Date; userIds?: number[] }): Promise<TamperedRow[]> {
   const { firstDay, lastDay, userIds } = opts;
@@ -334,6 +338,11 @@ export async function findTamperedRows(opts: { firstDay: Date; lastDay: Date; us
         AND a."isRegularized" = FALSE
         AND a.notes IS NOT NULL
         AND a.notes NOT ILIKE '%LOP waived%'
+        AND a.status <> 'missed_clock_out'
+        AND NOT (a.status = 'on_leave' AND EXISTS (
+              SELECT 1 FROM "LeaveApplication" la
+               WHERE la."userId" = a."userId" AND la.status = 'approved'
+                 AND la."fromDate" <= a.date AND la."toDate" >= a.date))
         AND (
               (a.notes ILIKE 'Auto-marked half-day LOP%' AND a.status <> 'half_day_lop')
            OR (a.notes ILIKE 'Auto-marked LOP%'          AND a.status <> 'lop')
