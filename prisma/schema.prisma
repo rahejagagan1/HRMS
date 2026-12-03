@@ -2514,6 +2514,12 @@ model EmployeeExit {
   /// previous stint's F&F, notes, tasks and survey survive.
   rehiredAt DateTime? @db.Date
 
+  /// HR ticked "F&F paid outside payroll" in Run Payroll → Step 2 → F&F.
+  /// The exit-month salary went out with the F&F (offboard wizard), so the
+  /// payroll engine must NOT generate an exit-month payslip — that paid it
+  /// twice. Only the LWD month is skipped; earlier months pay as normal.
+  ffPaidOutsidePayroll Boolean @default(false)
+
   initiatedById Int?
   initiatedBy   User? @relation("ExitInitiator", fields: [initiatedById], references: [id], onDelete: SetNull)
 

@@ -4334,47 +4334,94 @@ function FullAndFinalSubStep({ year, month0, monthLabel, brand }: { year: number
   type ExitRow = {
     id: number; userId: number; userName: string; employeeId: string | null;
     exitType: string; lastWorkingDay: string; status: string;
-    finalSettlementDone: boolean; ctc: string | null;
+    finalSettlementDone: boolean; ffPaidOutsidePayroll: boolean; ctc: string | null;
   };
   const { data } = useSWR<{ thisMonth: ExitRow[]; alreadyExited: ExitRow[] }>(url, fetcher);
   const [q, setQ] = useState("");
-  const pending = useMemo(() => {
+  // This month's exits are ALL listed (settled or not) so HR can tick
+  // "F&F paid outside payroll" for anyone already settled via Offboarding —
+  // that drops them from this month's payroll. Earlier exits: pending only.
+  const thisMonthIds = useMemo(() => new Set((data?.thisMonth ?? []).map((r) => r.id)), [data]);
+  const rows = useMemo(() => {
     const all = [...(data?.thisMonth ?? []), ...(data?.alreadyExited ?? [])];
-    return all.filter((r) => !r.finalSettlementDone && matchesSearch(r, q));
+    return all.filter((r) => matchesSearch(r, q));
   }, [data, q]);
   const [settleRow, setSettleRow] = useState<ExitRow | null>(null);
+  const [toggleErr, setToggleErr] = useState<string | null>(null);
+
+  const [savingId, setSavingId] = useState<number | null>(null);
+  async function togglePaidOutside(r: ExitRow, paidOutside: boolean) {
+    setToggleErr(null);
+    setSavingId(r.id);
+    try {
+      const res = await fetch("/api/hr/payroll/exits", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exitId: r.id, paidOutside }),
+      });
+      if (!res.ok) setToggleErr(`${r.userName}: ${(await res.json().catch(() => ({})))?.error || `Could not update (HTTP ${res.status})`}`);
+    } catch {
+      // Network-level failure (server/DB unreachable) — fetch rejects with no
+      // response. Without this the click silently snapped back.
+      setToggleErr(`${r.userName}: could not reach the server — please try again.`);
+    } finally {
+      setSavingId(null);
+      mutate(url);
+    }
+  }
 
   return (
     <>
       <h4 className="text-[15px] font-semibold text-slate-800 mb-3">Full &amp; Final Settlement</h4>
       <p className="mb-4 rounded-md bg-sky-50 border border-sky-100 px-3 py-2 text-[12px] text-slate-700">
-        Pending F&amp;F across all exits. Clicking Settle adds an Adhoc payment for {monthLabel} and marks the exit as cleared.
+        Exits in {monthLabel} plus earlier exits still pending F&amp;F. Mark Settled records the F&amp;F as settled and the exit as cleared (no payment is added).
+        Tick <b>F&amp;F paid outside payroll</b> when the F&amp;F (with the exit-month salary) was already paid separately — that employee is
+        left out of {monthLabel} payroll. Re-process payroll after changing it.
       </p>
+      {toggleErr && <p className="mb-3 text-[12px] text-rose-600">{toggleErr}</p>}
       <div className="flex items-center justify-end mb-3"><SearchBox value={q} onChange={setQ} /></div>
-      <KekaTable columns={["Employee Number", "Employee Name", "Exit Type", "Last Working Day", "Status", "Action"]}>
-        {pending.length === 0 ? (
-          <EmptyRow colSpan={6} text="No pending F&F." />
+      <KekaTable columns={["Employee Number", "Employee Name", "Exit Type", "Last Working Day", "Status", "F&F Paid Outside Payroll", "Action"]}>
+        {rows.length === 0 ? (
+          <EmptyRow colSpan={7} text="No exits or pending F&F." />
         ) : (
-          pending.map((r) => (
+          rows.map((r) => (
             <tr key={r.id} className="border-t border-slate-100">
               <td className="px-3 py-2 text-[12.5px] font-mono text-slate-700">{r.employeeId ?? "—"}</td>
               <td className="px-3 py-2 text-[12.5px] text-slate-800">{r.userName}</td>
               <td className="px-3 py-2 text-[12.5px] text-slate-600 capitalize">{r.exitType.replace(/_/g, " ")}</td>
               <td className="px-3 py-2 text-[12.5px] text-slate-700">{new Date(r.lastWorkingDay).toLocaleDateString()}</td>
               <td className="px-3 py-2"><StatusPill status={r.status} /></td>
+              <td className="px-3 py-2 text-[12.5px]">
+                {thisMonthIds.has(r.id) ? (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!!r.ffPaidOutsidePayroll}
+                      disabled={savingId === r.id}
+                      onChange={(e) => togglePaidOutside(r, e.target.checked)} />
+                    <span className={r.ffPaidOutsidePayroll ? "text-rose-600 font-semibold" : "text-slate-500"}>
+                      {savingId === r.id ? "Saving…" : r.ffPaidOutsidePayroll ? "Excluded from payroll" : "No"}
+                    </span>
+                  </label>
+                ) : <span className="text-slate-400">—</span>}
+              </td>
               <td className="px-3 py-2">
-                <button
-                  onClick={() => setSettleRow(r)}
-                  className="px-2.5 py-1 rounded-md border border-[#6f42c1]/40 text-[#6f42c1] text-[11.5px] font-semibold hover:bg-[#6f42c1]/5"
-                >
-                  Settle F&amp;F
-                </button>
+                {r.finalSettlementDone ? (
+                  <span className="text-[11.5px] font-semibold text-emerald-700">F&amp;F settled</span>
+                ) : r.ffPaidOutsidePayroll ? (
+                  <span className="text-[11.5px] text-slate-400">—</span>
+                ) : (
+                  <button
+                    onClick={() => setSettleRow(r)}
+                    className="px-2.5 py-1 rounded-md border border-[#6f42c1]/40 text-[#6f42c1] text-[11.5px] font-semibold hover:bg-[#6f42c1]/5"
+                  >
+                    Mark Settled
+                  </button>
+                )}
               </td>
             </tr>
           ))
         )}
       </KekaTable>
-      <Pagination count={pending.length} />
+      <Pagination count={rows.length} />
 
       {settleRow && (
         <SettleFFModal
@@ -4398,44 +4445,12 @@ function SettleFFModal({ row, year, month0, monthLabel, onClose, onSettled }: {
   onClose: () => void;
   onSettled: () => void;
 }) {
-  // Fallback if the exit-statement net can't be resolved: one month's CTC.
-  const fallbackAmount = row.ctc ? Math.round(parseFloat(row.ctc) / 12).toString() : "";
-  const [amount, setAmount] = useState("");
-  const [amountSource, setAmountSource] = useState<"loading" | "exit-statement" | "fallback">("loading");
+  // Mark-settled only: payroll never paid the old adhoc "ff_settlement" lump
+  // (generate + exports exclude it), so an amount box implied a payment that
+  // never happened. This just records the F&F as settled.
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Pre-fill the settlement amount with the Exit Statement's Net Payable — the
-  // same figure the F&F letter prints — so HR doesn't retype it. Falls back to
-  // one month's CTC if the net can't be computed. Stays fully editable.
-  useEffect(() => {
-    let cancelled = false;
-    // Hard timeout so a slow/unreachable server can never leave the modal
-    // stuck on "loading" with a disabled button — fall back to editable CTC/12.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    (async () => {
-      try {
-        const res = await fetch(`/api/hr/exits/${row.id}/settlement/final-amount`, { signal: controller.signal });
-        if (res.ok) {
-          const j = await res.json();
-          const net = Number(j?.net);
-          if (!cancelled && Number.isFinite(net) && net > 0) {
-            setAmount(String(Math.round(net)));
-            setAmountSource("exit-statement");
-            return;
-          }
-        }
-      } catch { /* network blip / timeout — fall back below */ }
-      if (!cancelled) {
-        setAmount(fallbackAmount);
-        setAmountSource("fallback");
-      }
-    })().finally(() => clearTimeout(timer));
-    return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row.id]);
 
   async function submit() {
     setBusy(true); setError(null);
@@ -4443,7 +4458,7 @@ function SettleFFModal({ row, year, month0, monthLabel, onClose, onSettled }: {
       const res = await fetch(`/api/hr/payroll/exits/${row.id}/settle`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ month: month0, year, amount: Number(amount), comment }),
+        body: JSON.stringify({ month: month0, year, comment }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Settle failed");
       onSettled();
@@ -4456,19 +4471,9 @@ function SettleFFModal({ row, year, month0, monthLabel, onClose, onSettled }: {
     <>
       <div className="fixed inset-0 bg-slate-900/50 z-[60]" onClick={onClose} />
       <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-xl shadow-2xl z-[70] w-[420px] p-5">
-        <h3 className="text-[15px] font-semibold text-slate-800 mb-1">Settle F&amp;F — {row.userName}</h3>
-        <p className="text-[11.5px] text-slate-500 mb-4">Cycle: {monthLabel}. Settlement is added as an adhoc payment so the engine picks it up.</p>
-        <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Settlement Amount (₹)</label>
-        <input type="number" min={0} value={amount} onChange={(e) => { setAmount(e.target.value); setAmountSource("fallback"); }}
-          placeholder={amountSource === "loading" ? "Loading exit statement net…" : ""}
-          disabled={amountSource === "loading"}
-          className="w-full mb-1 px-3 py-2 border border-slate-300 rounded-md text-[13px] disabled:bg-slate-50 disabled:text-slate-400" />
-        <p className="mb-3 text-[11px] text-slate-500">
-          {amountSource === "loading"
-            ? "Fetching the Exit Statement net payable…"
-            : amountSource === "exit-statement"
-              ? "Auto-filled from the Exit Statement net payable. Editable."
-              : "Auto-fill unavailable — showing one month's CTC. Please verify."}
+        <h3 className="text-[15px] font-semibold text-slate-800 mb-1">Mark F&amp;F Settled — {row.userName}</h3>
+        <p className="text-[11.5px] text-slate-500 mb-4">
+          Cycle: {monthLabel}. This only records the F&amp;F as settled and marks the exit as cleared — it does not add any payment to payroll.
         </p>
         <label className="block text-[11.5px] font-semibold text-slate-600 mb-1">Comment</label>
         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2}
@@ -4476,9 +4481,9 @@ function SettleFFModal({ row, year, month0, monthLabel, onClose, onSettled }: {
         {error && <p className="mb-3 text-[12px] text-rose-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="px-4 py-2 rounded-md border border-slate-300 text-[12.5px] font-semibold text-slate-700">Cancel</button>
-          <button onClick={submit} disabled={busy || !amount || amountSource === "loading"}
+          <button onClick={submit} disabled={busy}
             className="px-4 py-2 rounded-md bg-[#6f42c1] text-white text-[12.5px] font-semibold disabled:opacity-50">
-            {busy ? "Settling…" : "Settle F&F"}
+            {busy ? "Saving…" : "Mark Settled"}
           </button>
         </div>
       </div>
