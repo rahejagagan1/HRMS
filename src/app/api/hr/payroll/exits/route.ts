@@ -12,6 +12,8 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAuth, canViewSalary, serverError } from "@/lib/api-auth";
 import { resolveBrandScope } from "@/lib/hr/brand-scope";
+import { readBrandStatus, brandOfBusinessUnit } from "@/lib/hr/payroll-run-status";
+import { writeAuditLog } from "@/lib/audit-log";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,7 @@ type Row = {
   documentsHandled: boolean;
   finalSettlementDone: boolean;
   exitInterviewDone: boolean;
+  ffPaidOutsidePayroll: boolean;
   ctc: string | null;
 };
 
@@ -61,6 +64,7 @@ export async function GET(req: NextRequest) {
                         e."noticePeriodDays", e.status,
                         e."assetsReturned", e."documentsHandled",
                         e."finalSettlementDone", e."exitInterviewDone",
+                        e."ffPaidOutsidePayroll",
                         ss.ctc::text AS ctc
                    FROM "EmployeeExit" e
                    JOIN "User" u ON u.id = e."userId"
@@ -81,4 +85,51 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ thisMonth, alreadyExited });
   } catch (e) { return serverError(e, "GET /api/hr/payroll/exits"); }
+}
+
+// PATCH /api/hr/payroll/exits   Body: { exitId, paidOutside: boolean }
+//   Run Payroll Step 2 → F&F: "F&F paid outside payroll". When on, generate
+//   skips the employee's exit-month payslip (the F&F already paid that
+//   salary). Refused once that brand's run for the LWD month is locked/paid —
+//   the payslip can't change any more, so the flag would only mislead.
+export async function PATCH(req: NextRequest) {
+  const { session, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+  if (!canViewSalary(session!.user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  try {
+    const body = await req.json();
+    const exitId = parseInt(body?.exitId);
+    const paidOutside = body?.paidOutside === true;
+    if (!Number.isFinite(exitId)) return NextResponse.json({ error: "Bad exitId" }, { status: 400 });
+
+    const exit = await prisma.employeeExit.findUnique({
+      where: { id: exitId },
+      select: { userId: true, lastWorkingDay: true, user: { select: { employeeProfile: { select: { businessUnit: true } } } } },
+    });
+    if (!exit) return NextResponse.json({ error: "Exit not found" }, { status: 404 });
+
+    const brand = brandOfBusinessUnit(exit.user.employeeProfile?.businessUnit);
+    const scope = resolveBrandScope(session!.user, brand);
+    if (!scope.allBrands && scope.brand !== brand) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+    const lwd = exit.lastWorkingDay;
+    const run = await prisma.payrollRun.findUnique({
+      where: { month_year: { month: lwd.getUTCMonth(), year: lwd.getUTCFullYear() } },
+    });
+    const st = readBrandStatus(run as any, brand).status;
+    if (run && (st === "locked" || st === "paid"))
+      return NextResponse.json({ error: `${brand} payroll for this month is ${st} — unlock it first` }, { status: 409 });
+
+    await prisma.employeeExit.update({ where: { id: exitId }, data: { ffPaidOutsidePayroll: paidOutside } });
+    await writeAuditLog({
+      req,
+      actorId: (session!.user as any)?.dbId ?? null,
+      actorEmail: (session!.user as any)?.email ?? null,
+      action: "payroll.exit.ff_paid_outside",
+      entityType: "EmployeeExit",
+      entityId: exitId,
+      after: { userId: exit.userId, paidOutside },
+    });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return serverError(e, "PATCH /api/hr/payroll/exits"); }
 }

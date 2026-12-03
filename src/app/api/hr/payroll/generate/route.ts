@@ -80,13 +80,24 @@ export async function POST(req: NextRequest) {
     // Exited/offboarded employees (isActive=false) who still worked part of
     // this run month must be paid too. Pull their last working day so we can
     // (a) include them despite isActive=false and (b) prorate up to the LWD.
-    const exitRows = await prisma.$queryRawUnsafe<{ userId: number; lastWorkingDay: Date; rehiredAt: Date | null }[]>(
+    const exitRows = await prisma.$queryRawUnsafe<{ userId: number; lastWorkingDay: Date; rehiredAt: Date | null; ffPaidOutsidePayroll: boolean }[]>(
       // A REHIRED person is employed again, so their old lastWorkingDay must
       // stop capping anything: it would otherwise cut their paid days at the
       // date of the PREVIOUS stint. Rows whose rehire date has arrived are
       // dropped from the exit map entirely; `rehiredAt` is carried separately
       // so a mid-month rejoin can floor the paid window (below).
-      `SELECT "userId", "lastWorkingDay", "rehiredAt" FROM "EmployeeExit" WHERE "lastWorkingDay" IS NOT NULL`,
+      `SELECT "userId", "lastWorkingDay", "rehiredAt", "ffPaidOutsidePayroll" FROM "EmployeeExit" WHERE "lastWorkingDay" IS NOT NULL`,
+    );
+    // Exit-month salary already paid with an F&F processed outside payroll
+    // (HR ticked it in Step 2 → F&F). Skip them only in their LWD month, so
+    // they aren't paid twice; the stale-payslip sweep below then drops any
+    // slip an earlier generate made for them.
+    const ffPaidOutside = new Set<number>(
+      exitRows
+        .filter(r => r.ffPaidOutsidePayroll && !r.rehiredAt
+          && new Date(r.lastWorkingDay).getTime() >= firstDay.getTime()
+          && new Date(r.lastWorkingDay).getTime() <= lastDay.getTime())
+        .map(r => r.userId),
     );
     const exitLwdByUser = new Map<number, Date>(
       exitRows
@@ -110,6 +121,7 @@ export async function POST(req: NextRequest) {
       const bu = (s.user as any).employeeProfile?.businessUnit ?? null;
       const brandOk = brand === "YT Labs" ? bu === "YT Labs" : brand === "NB Media" ? bu !== "YT Labs" : true;
       if (!brandOk) return false;
+      if (ffPaidOutside.has(s.userId)) return false;
       if (s.user.isActive) return true;
       // Inactive → include only if they exited in/after this run month, i.e.
       // their last working day is on/after the 1st (they worked part of it).

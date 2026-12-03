@@ -1,8 +1,8 @@
 // POST /api/hr/payroll/exits/[id]/settle
-//   Body: { month, year, amount, comment? }
-//   Marks EmployeeExit.finalSettlementDone = true AND inserts an
-//   AdhocLineItem(kind='payment', type='ff_settlement') so the engine
-//   picks the amount up on the next /generate.
+//   Body: { month, year, comment? }
+//   Marks EmployeeExit.finalSettlementDone = true (status 'cleared'). Mark-
+//   settled only: the AdhocLineItem type='ff_settlement' it writes is a ₹0
+//   marker (generate + exports exclude that type, so an amount was never paid).
 //
 // HR-admin only.
 
@@ -27,14 +27,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const body = await req.json();
     const month  = parseInt(body?.month);
     const year   = parseInt(body?.year);
-    const amount = Number(body?.amount);
     const comment = body?.comment ? String(body.comment).slice(0, 500) : null;
 
     if (!Number.isFinite(month) || month < 0 || month > 11)
       return NextResponse.json({ error: "Bad month" }, { status: 400 });
     if (!Number.isFinite(year)) return NextResponse.json({ error: "Bad year" }, { status: 400 });
-    if (!Number.isFinite(amount) || amount < 0)
-      return NextResponse.json({ error: "amount must be ≥ 0" }, { status: 400 });
 
     const exitRow = await prisma.$queryRawUnsafe<{ userId: number; finalSettlementDone: boolean }[]>(
       `SELECT "userId", "finalSettlementDone" FROM "EmployeeExit" WHERE id = $1`, id,
@@ -49,13 +46,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       id,
     );
 
-    if (amount > 0) {
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO "AdhocLineItem" ("userId", month, year, kind, type, amount, comment, "createdBy")
-         VALUES ($1, $2, $3, 'payment', 'ff_settlement', $4, $5, $6)`,
-        userId, month, year, amount, comment ?? "F&F settlement", createdBy,
-      );
-    }
+    // ₹0 marker row: payslip-html / MyPayPanel detect an F&F payslip by an
+    // adhoc of type 'ff_settlement' (itemised Leave Encashment layout). The
+    // engine + exports ignore this type, so it carries no money — amount 0
+    // keeps it a pure marker.
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "AdhocLineItem" ("userId", month, year, kind, type, amount, comment, "createdBy")
+       VALUES ($1, $2, $3, 'payment', 'ff_settlement', 0, $4, $5)`,
+      userId, month, year, comment ?? "F&F settled", createdBy,
+    );
 
     await writeAuditLog({
       req,
@@ -64,7 +63,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       action: "payroll.exit.ff_settle",
       entityType: "EmployeeExit",
       entityId: id,
-      after: { userId, month, year, amount, comment },
+      after: { userId, month, year, comment },
     });
 
     return NextResponse.json({ ok: true });
