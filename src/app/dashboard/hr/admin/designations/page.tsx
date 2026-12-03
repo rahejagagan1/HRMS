@@ -66,9 +66,15 @@ export default function DesignationsPage() {
     if (sUser && !seesAllBrands && brand !== ownBrand) { setBrand(ownBrand); setSelectedId(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sUser, seesAllBrands, ownBrand, brand]);
-  // The brand toggle (state above) scopes BOTH the designation list and the
-  // per-designation user list.
-  const shownDesigUsers = useMemo(() => desigUsers.filter((u) => inBrandScope(u.businessUnit, brand)), [desigUsers, brand]);
+  // The brand toggle scopes the designation list. The per-designation user
+  // list is scoped only for single-brand viewers: an all-brands viewer sees
+  // EVERY holder, else a user whose businessUnit moved brands (YT Labs → NB
+  // Media) while keeping the old brand's designation is invisible on both
+  // toggles, and the designation reads "0 users" yet can't be deleted.
+  const shownDesigUsers = useMemo(
+    () => (seesAllBrands ? desigUsers : desigUsers.filter((u) => inBrandScope(u.businessUnit, brand))),
+    [desigUsers, brand, seesAllBrands],
+  );
 
   async function load() {
     setLoading(true);
@@ -336,7 +342,7 @@ export default function DesignationsPage() {
                 {usersLoading ? (
                   <p className="mt-1 text-xs text-slate-400">Loading…</p>
                 ) : shownDesigUsers.length === 0 ? (
-                  <p className="mt-1 text-xs text-slate-400">No {brand} users assigned.</p>
+                  <p className="mt-1 text-xs text-slate-400">No {seesAllBrands ? "" : `${brand} `}users assigned.</p>
                 ) : (
                   <div className="mt-2 flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
                     {shownDesigUsers.map((u) => (
@@ -350,6 +356,9 @@ export default function DesignationsPage() {
                         }`}
                       >
                         {u.name}{!u.isActive ? " (inactive)" : ""}
+                        {!inBrandScope(u.businessUnit, brand) && (
+                          <span className="ml-1 text-[10px] font-semibold text-amber-600">· {u.businessUnit || "no brand"}</span>
+                        )}
                       </span>
                     ))}
                   </div>

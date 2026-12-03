@@ -535,9 +535,15 @@ export async function PUT(req: NextRequest) {
     });
     const location = stringifyAttLoc({ mode: "remote" });
     if (existing?.clockIn) {
+      // Only a live day's status (present / late) may move to present. A
+      // settled day — half_day, missed_clock_out, or any LOP auto-LOP already
+      // judged — keeps its status and just gets the remote location: a late
+      // final approval used to wipe e.g. a WFH-not-completed LOP into a
+      // fully paid day (Palak / Manankur, 10 Nov 2026).
+      const live = existing.status === "present" || existing.status === "late";
       await prisma.attendance.update({
         where: { userId_date: { userId: record.userId, date: dateOnly } },
-        data: { status: "present", location },
+        data: live ? { status: "present", location } : { location },
       });
     }
     // else: no clock-in yet → no attendance row is seeded. The approved

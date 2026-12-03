@@ -3899,7 +3899,7 @@ function LopSummarySubStep({ year, month0, monthLabel, brand }: { year: number; 
       </p>
       {/* Data-integrity warnings from the shared LOP engine: days awaiting a
           pending decision, stale statuses, and rows whose penalty note
-          contradicts their status (changed outside the app). Resolve these
+          contradicts their status with no waive on record. Resolve these
           BEFORE generating — they're exactly the cases that used to slip
           through as silent free days or phantom charges. */}
       {warnings.length > 0 && (
