@@ -87,7 +87,7 @@ export default function LeavesPage() {
           onRequestLeave={() => setShowApply(true)}
           onCompOff={() => setShowCompOff(true)}
           compOffHistoryHref="/dashboard/hr/leaves/comp-off-history"
-          policyHref="/dashboard/hr/admin"
+          policyHref="/dashboard/hr/leaves/policy"
           onCancel={handleCancel}
           onEdit={(a) => setEditApp(a)}
         />

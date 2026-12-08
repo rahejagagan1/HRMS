@@ -45,7 +45,7 @@ export default function LeavePolicyDocPage() {
           {pages === 0 && <p className="text-center text-[13px] text-red-500 py-10">Couldn&apos;t load the policy. Try Download PDF.</p>}
           {Array.from({ length: pages ?? 0 }, (_, i) => (
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={i} src={`${SRC}?page=${i + 1}`} alt={`Leave & Attendance Policy, page ${i + 1}`} loading="lazy"
+            <img key={i} src={`${SRC}?page=${i + 1}&v=${data?.v ?? ""}`} alt={`Leave & Attendance Policy, page ${i + 1}`} loading={i < 2 ? "eager" : "lazy"}
               className="w-full rounded-lg bg-white shadow-sm border border-slate-200 dark:border-white/[0.08]" />
           ))}
         </div>
