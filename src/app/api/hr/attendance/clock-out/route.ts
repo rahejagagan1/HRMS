@@ -13,6 +13,7 @@ import { resolveClientPunchAt } from "@/lib/hr/punch-time";
 import { isExitSurveyDue } from "@/lib/hr/exit-survey";
 import { isPastLastWorkingDay } from "@/lib/hr/exit-access";
 import { dayBars, lateCutoffMinFor } from "@/lib/hr/day-rules";
+import { isOffDay } from "@/lib/hr/lop-integrity";
 import { shortLeaveDayState, resolveShortLeaveDayStatus } from "@/lib/hr/short-leave";
 
 // Same shape as the clock-in body. Optional here because legacy
@@ -162,6 +163,8 @@ export async function POST(req: NextRequest) {
       dayShift = rows[0] ?? null;
     } catch { /* columns missing pre-migrate → defaults apply */ }
     const { full: fullBarMin, half: halfBarMin } = dayBars(today, dayShift);
+    // A day off worked by choice is always `present` — no half-day / late.
+    const offDay = await isOffDay(userId, today);
 
     // Today's short-leave applications (any status): a live one (pending /
     // partially approved / approved) lowers the required bar by 2h per slot;
@@ -235,7 +238,9 @@ export async function POST(req: NextRequest) {
       // leave lowers the bar by 2h/slot; a rejected one prices the
       // [bar−2h, bar) band at ¼ day (short_lop) instead of the half day.
       let status = existing.status;
-      if (slState.appliedAny) {
+      if (offDay) {
+        status = "present";
+      } else if (slState.appliedAny) {
         status = resolveShortLeaveDayStatus({
           worked: totalMinutes, fullBar: fullBarMin, halfBar: halfBarMin,
           activeMin: slState.activeMin, rejectedMin: slState.rejectedMin,

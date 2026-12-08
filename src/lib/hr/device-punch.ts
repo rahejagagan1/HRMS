@@ -20,6 +20,7 @@ import { istDateOnlyFrom, istMinutesOfDay } from "@/lib/ist-date";
 import { stringifyAttLoc } from "@/lib/attendance-location";
 import { isAttendanceEnabled } from "@/lib/hr/notification-policy";
 import { dayBars, lateCutoffMinFor, type DayShift } from "@/lib/hr/day-rules";
+import { isOffDay } from "@/lib/hr/lop-integrity";
 
 const DEVICE_LOCATION = stringifyAttLoc({
   mode: "office",
@@ -52,7 +53,8 @@ async function fetchDayShift(userId: number, db: any = prisma): Promise<DayShift
 // Present vs late for a first punch — uses the shared day-rules late cutoff
 // (shift start + grace, Saturday-aware) so the biometric path agrees with the
 // web clock-in route instead of re-implementing the rule.
-async function statusAtPunch(userId: number, at: Date, db: any = prisma): Promise<string> {
+async function statusAtPunch(userId: number, at: Date, offDay: boolean, db: any = prisma): Promise<string> {
+  if (offDay) return "present"; // day off worked by choice — never late
   const shift = await fetchDayShift(userId, db);
   const cutoff = lateCutoffMinFor(istDateOnlyFrom(at), shift);
   return istMinutesOfDay(at) > cutoff ? "late" : "present";
@@ -81,6 +83,9 @@ export async function recordDevicePunch(opts: { employeeNo: string; at: Date; ch
 
   const at = opts.at;
   const date = istDateOnlyFrom(at);
+  // Working a day off is the employee's choice: always `present`, never a
+  // late / half-day penalty status.
+  const offDay = await isOffDay(userId, date);
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.attendance.findUnique({
@@ -120,7 +125,8 @@ export async function recordDevicePunch(opts: { employeeNo: string; at: Date; ch
       // hardcoded 540/270 — same source of truth as the web clock-out route.
       const { full, half } = dayBars(date, await fetchDayShift(userId, tx));
       let status = existing.status;
-      if (totalMinutes >= full) status = existing.status === "late" ? "late" : "present";
+      if (offDay) status = "present";
+      else if (totalMinutes >= full) status = existing.status === "late" ? "late" : "present";
       else if (totalMinutes >= half) status = "half_day";
       await tx.attendance.update({ where: { id: existing.id }, data: { clockOut: punchAt, totalMinutes, status, overtimeMinutes: Math.max(0, totalMinutes - full) } });
       return { action: "clock_out", userId, status, totalMinutes };
@@ -159,9 +165,10 @@ export async function recordDevicePunch(opts: { employeeNo: string; at: Date; ch
       );
       const totalMinutes = Math.floor((sum[0]?.totalSeconds ?? 0) / 60);
       const { full, half } = dayBars(date, await fetchDayShift(userId, tx));
-      const late = (await statusAtPunch(userId, at, tx)) === "late";
+      const late = (await statusAtPunch(userId, at, offDay, tx)) === "late";
       let status = existing.status;
-      if (totalMinutes >= full) status = late ? "late" : "present";
+      if (offDay) status = "present";
+      else if (totalMinutes >= full) status = late ? "late" : "present";
       else if (totalMinutes >= half) status = "half_day";
       else if (status === "present" || status === "late") status = late ? "late" : "present";
       await tx.attendance.update({
@@ -174,14 +181,14 @@ export async function recordDevicePunch(opts: { employeeNo: string; at: Date; ch
     // → then open / resume a session exactly as before
     if (open) return { action: "noop", userId, note: "already clocked in (re-entry ignored)" };
     if (!existing) {
-      const status = await statusAtPunch(userId, at, tx);
+      const status = await statusAtPunch(userId, at, offDay, tx);
       const created = await tx.attendance.create({ data: { userId, date, clockIn: at, status, location: DEVICE_LOCATION } });
       await tx.$executeRawUnsafe(`INSERT INTO "AttendanceSession" ("attendanceId","clockIn","clockInLocation") VALUES ($1,$2,$3)`, created.id, at, DEVICE_LOCATION);
       return { action: "clock_in", userId, status };
     }
     if (!existing.clockIn) {
       // Row exists but never clocked in → treat as first clock-in.
-      const status = await statusAtPunch(userId, at, tx);
+      const status = await statusAtPunch(userId, at, offDay, tx);
       await tx.attendance.update({ where: { id: existing.id }, data: { clockIn: at, status, clockOut: null, location: DEVICE_LOCATION } });
       await tx.$executeRawUnsafe(`INSERT INTO "AttendanceSession" ("attendanceId","clockIn","clockInLocation") VALUES ($1,$2,$3)`, existing.id, at, DEVICE_LOCATION);
       return { action: "clock_in", userId, status };
@@ -198,7 +205,7 @@ export async function recordDevicePunch(opts: { employeeNo: string; at: Date; ch
       where: { id: existing.id },
       data: {
         clockOut: null,
-        status: existing.status === "absent" || existing.status === "missed_clock_out" ? await statusAtPunch(userId, at, tx) : existing.status,
+        status: existing.status === "absent" || existing.status === "missed_clock_out" ? await statusAtPunch(userId, at, offDay, tx) : existing.status,
         location: DEVICE_LOCATION,
       },
     });

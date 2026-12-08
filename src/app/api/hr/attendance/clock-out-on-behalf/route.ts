@@ -6,6 +6,7 @@ import { parseBody } from "@/lib/validate";
 import { istTodayDateOnly } from "@/lib/ist-date";
 import { isGaganDeveloper } from "@/lib/gagan-dev";
 import { dayBars } from "@/lib/hr/day-rules";
+import { isOffDay } from "@/lib/hr/lop-integrity";
 
 // Clock a user OUT on their behalf for a given day. Restricted to the single
 // developer account (Gagan) — see src/lib/gagan-dev. The button that calls this
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
     const dayShift = dayShiftRows[0] ?? null;
 
     type SessRow = { id: number; clockIn: Date; clockOut: Date | null };
+    const offDay = await isOffDay(targetUserId, date);
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.attendance.findUnique({
         where: { userId_date: { userId: targetUserId, date } },
@@ -101,7 +103,8 @@ export async function POST(req: NextRequest) {
       // as the self clock-out route, never a hardcoded 9h/4.5h.
       const { full, half } = dayBars(date, dayShift);
       let status = existing.status;
-      if (totalMinutes >= full) status = existing.status === "late" ? "late" : "present";
+      if (offDay) status = "present"; // day off worked by choice — no penalty
+      else if (totalMinutes >= full) status = existing.status === "late" ? "late" : "present";
       else if (totalMinutes >= half) status = "half_day";
       const overtimeMinutes = Math.max(0, totalMinutes - full);
 
