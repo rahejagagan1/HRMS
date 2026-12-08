@@ -14,6 +14,7 @@ import { writeAuditLog } from "@/lib/audit-log";
 import { SHORT_LEAVE_MINUTES } from "@/lib/hr/short-leave";
 import { isPastLastWorkingDay } from "@/lib/hr/exit-access";
 import { lateCutoffMinFor, shiftTimesFor, halfOf } from "@/lib/hr/day-rules";
+import { isOffDay } from "@/lib/hr/lop-integrity";
 
 // Real GPS coordinates required so the attendance log always has a verifiable
 // physical location. Address is optional and capped to keep payloads small.
@@ -234,7 +235,10 @@ export async function POST(req: NextRequest) {
     // a function of total accumulated minutes at clock-out time.
     let status = "present";
     const nowMin = istMinutesOfDay(now);
-    if (userShift?.shift) {
+    // A day off worked by choice is never late (same rule payroll uses).
+    if (await isOffDay(userId, today)) {
+      /* stays present */
+    } else if (userShift?.shift) {
       // ALL cutoff maths (Saturday-specific hours/grace, first-half-off
       // mid-point, morning short-leave shift) lives in the shared
       // day-rules module — the single source of truth for lateness.

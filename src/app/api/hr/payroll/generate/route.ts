@@ -4,7 +4,7 @@ import { requireAuth, canViewSalary, serverError } from "@/lib/api-auth";
 import { normaliseBrandParam } from "@/lib/hr/brand-scope";
 import { readBrandStatus, materializeBrandStatus } from "@/lib/hr/payroll-run-status";
 import { getMonthSalary } from "@/lib/hr/salary-periods";
-import { priceMissedSwipes, findTamperedRows, shiftContextForUsers, isPayrollWorkingDay, longLwpDates } from "@/lib/hr/lop-integrity";
+import { priceMissedSwipes, findTamperedRows, shiftContextForUsers, isPayrollWorkingDay, longLwpDates, payrollDueDayTest, pricePendingRequests } from "@/lib/hr/lop-integrity";
 import { isHalfDayLeave, unpaidLeaveDayWeight } from "@/lib/hr/short-leave";
 
 // POST /api/hr/payroll/generate — produce draft payslips for a payroll run.
@@ -13,6 +13,8 @@ import { isHalfDayLeave, unpaidLeaveDayWeight } from "@/lib/hr/short-leave";
 //   lopDays      = absent + lop + 0.5 × (half_day + half_day_lop)
 //                  + 0.25 × short_lop (short-leave concession) + unpaid-leave weekdays in month
 //                  (a single-date HALF-day unpaid leave counts 0.5, not 1)
+//                  + unworked days covered only by a request awaiting final approval
+//                  (off days never count — payrollDueDayTest)
 //   paidDays     = workingDays − pre-joining days − lopDays   (mid-month joiners
 //                  are paid from EmployeeProfile.joiningDate; exits are capped
 //                  at the last working day; joined after the month → skipped)
@@ -196,21 +198,23 @@ export async function POST(req: NextRequest) {
     // clears the penalty — a regularized row must never charge, whatever
     // status string it carries. (Normal flow already rewrites the status on
     // approval, so this filter only bites for the explicit waive path.)
-    const attnGroups = userIds.length ? await prisma.attendance.groupBy({
-      by: ["userId", "status"],
+    // Off days (non-working day per shift, or holiday) are dropped: working a
+    // day off by choice never costs pay (payrollDueDayTest).
+    const isDueDay = await payrollDueDayTest(userIds, firstDay, lastDay);
+    const penaltyRows = (userIds.length ? await prisma.attendance.findMany({
       where: {
         userId: { in: userIds },
         date:   { gte: firstDay, lte: lastDay },
         status: { in: ["absent", "lop", "half_day", "half_day_lop", "short_lop"] },
         isRegularized: false,
       },
-      _count: { _all: true },
-    }) : [];
+      select: { userId: true, date: true, status: true },
+    }) : []).filter((r) => isDueDay(r.userId, r.date));
     const attnByUser = new Map<number, { absent: number; lop: number; half_day: number; half_day_lop: number; short_lop: number }>();
-    for (const g of attnGroups) {
-      const bucket = attnByUser.get(g.userId) ?? { absent: 0, lop: 0, half_day: 0, half_day_lop: 0, short_lop: 0 };
-      (bucket as Record<string, number>)[g.status] = g._count._all;
-      attnByUser.set(g.userId, bucket);
+    for (const r of penaltyRows) {
+      const bucket = attnByUser.get(r.userId) ?? { absent: 0, lop: 0, half_day: 0, half_day_lop: 0, short_lop: 0 };
+      (bucket as Record<string, number>)[r.status] += 1;
+      attnByUser.set(r.userId, bucket);
     }
 
     // Half-day EXCUSE (2026-07-28): a `half_day` attendance status must NOT
@@ -219,10 +223,8 @@ export async function POST(req: NextRequest) {
     // is fully paid (before this, such days were double-charged: 0.5 leave
     // balance AND 0.5 pay). Match by exact date: single-date approved paid
     // leaves carrying the [Half Day]/[First Half]/[Second Half] marker.
-    const halfDayRows = userIds.length ? await prisma.attendance.findMany({
-      where: { userId: { in: userIds }, date: { gte: firstDay, lte: lastDay }, status: "half_day" },
-      select: { userId: true, date: true },
-    }) : [];
+    // Same rows that are charged above, so an excuse can only cancel a charge.
+    const halfDayRows = penaltyRows.filter((r) => r.status === "half_day");
     const paidHalfLeaves = userIds.length ? await prisma.leaveApplication.findMany({
       where: {
         userId: { in: userIds },
@@ -312,6 +314,12 @@ export async function POST(req: NextRequest) {
     for (const c of missedSwipeCharges) {
       if (c.charge > 0) missedSwipeByUser.set(c.userId, (missedSwipeByUser.get(c.userId) ?? 0) + c.charge);
     }
+    // Unworked days only a request awaiting FINAL approval covers → unpaid
+    // until approved (lop-integrity.pricePendingRequests).
+    const pendingByUser = new Map<number, number>();
+    for (const c of await pricePendingRequests({ userIds, firstDay, lastDay })) {
+      pendingByUser.set(c.userId, (pendingByUser.get(c.userId) ?? 0) + c.charge);
+    }
     const tamperedRows = await findTamperedRows({ firstDay, lastDay, userIds });
     // Shift work-rules so unpaid-leave days below count off each employee's
     // OWN calendar (working Saturdays included), not a blanket Mon–Fri.
@@ -374,7 +382,7 @@ export async function POST(req: NextRequest) {
       }
 
       const lopDays    = absentCount + lopCount + (halfDayCount + halfDayLopCount) * 0.5 + shortLopCount * 0.25
-        + unpaidLeaveDays + (missedSwipeByUser.get(s.userId) ?? 0);
+        + unpaidLeaveDays + (missedSwipeByUser.get(s.userId) ?? 0) + (pendingByUser.get(s.userId) ?? 0);
       // Cap the paid-day ceiling at the last working day for anyone exiting
       // this run month — days after the LWD are not worked, so they're unpaid.
       // (LWD in a later month → full month; no exit → full month.)

@@ -12,7 +12,7 @@
 //   pendingNet = fullMonthlyNet × lopFactor      (net = gross − PF − PT − TDS − ₹200)
 
 import prisma from "@/lib/prisma";
-import { priceMissedSwipes, shiftContextForUsers, isPayrollWorkingDay, longLwpDates } from "@/lib/hr/lop-integrity";
+import { priceMissedSwipes, shiftContextForUsers, isPayrollWorkingDay, longLwpDates, payrollDueDayTest, pricePendingRequests } from "@/lib/hr/lop-integrity";
 import { isHalfDayLeave, unpaidLeaveDayWeight } from "@/lib/hr/short-leave";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -63,13 +63,19 @@ export async function computeExitPendingSalary(exitId: number): Promise<ExitPend
 
   // LOP within the WORKED window [1st .. LWD] only. (Days after the LWD are
   // unpaid by virtue of the proration base being the full month, not LOP.)
-  const [absent, lop, halfRows, halfLop, shortLop] = await Promise.all([
-    prisma.attendance.count({ where: { userId: exit.userId, date: { gte: firstDay, lte: lwd }, status: "absent" } }),
-    prisma.attendance.count({ where: { userId: exit.userId, date: { gte: firstDay, lte: lwd }, status: "lop" } }),
-    prisma.attendance.findMany({ where: { userId: exit.userId, date: { gte: firstDay, lte: lwd }, status: "half_day" }, select: { date: true } }),
-    prisma.attendance.count({ where: { userId: exit.userId, date: { gte: firstDay, lte: lwd }, status: "half_day_lop" } }),
-    prisma.attendance.count({ where: { userId: exit.userId, date: { gte: firstDay, lte: lwd }, status: "short_lop" } }),
-  ]);
+  // Same rows payroll/generate charges: unregularized, and only on days the
+  // employee was due to work (an off day worked by choice never costs pay).
+  const isDueDay = await payrollDueDayTest([exit.userId], firstDay, lwd);
+  const penaltyRows = (await prisma.attendance.findMany({
+    where: {
+      userId: exit.userId, date: { gte: firstDay, lte: lwd },
+      status: { in: ["absent", "lop", "half_day", "half_day_lop", "short_lop"] }, isRegularized: false,
+    },
+    select: { date: true, status: true },
+  })).filter((r) => isDueDay(exit.userId, r.date));
+  const countOf = (s: string) => penaltyRows.filter((r) => r.status === s).length;
+  const [absent, lop, halfLop, shortLop] = ["absent", "lop", "half_day_lop", "short_lop"].map(countOf);
+  const halfRows = penaltyRows.filter((r) => r.status === "half_day");
 
   // Unpaid (LWP) leave working days within the worked window — same as
   // payroll: shift-aware (working Saturdays count off the employee's OWN
@@ -100,6 +106,10 @@ export async function computeExitPendingSalary(exitId: number): Promise<ExitPend
   // payslip but showed 0 LOP on the Exit Statement.
   const swipeCharges = await priceMissedSwipes({ userIds: [exit.userId], firstDay, lastDay: lwd });
   const missedSwipeLop = swipeCharges.reduce((s, c) => s + (c.charge > 0 ? c.charge : 0), 0);
+  // Unworked days only a request awaiting final approval covers — unpaid
+  // until approved, same as payroll/generate.
+  const pendingLop = (await pricePendingRequests({ userIds: [exit.userId], firstDay, lastDay: lwd }))
+    .reduce((s, c) => s + c.charge, 0);
 
   // Half-day EXCUSE — same rule as payroll/generate: a half_day attendance
   // row is not double-docked when the other half of that date is covered by
@@ -114,7 +124,7 @@ export async function computeExitPendingSalary(exitId: number): Promise<ExitPend
   );
   const half = halfRows.filter((r) => !halfLeaveDates.has(r.date.toISOString().slice(0, 10))).length;
 
-  const lopInPeriod = absent + lop + (half + halfLop) * 0.5 + shortLop * 0.25 + unpaidLeaveDays + missedSwipeLop;
+  const lopInPeriod = absent + lop + (half + halfLop) * 0.5 + shortLop * 0.25 + unpaidLeaveDays + missedSwipeLop + pendingLop;
   const paidDays = Math.max(0, lwdDay - lopInPeriod);
   const lopFactor = daysInMonth > 0 ? paidDays / daysInMonth : 0;
 

@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { istTodayDateOnly } from "@/lib/ist-date";
 import { ACTIVE_REQUEST_STATUSES, OPEN_REQUEST_STATUSES, HALF_MARKER_RE, dayBars, isWorkingDayForShift } from "@/lib/hr/day-rules";
 import { isShortLeaveReason, SHORT_LEAVE_MINUTES, SHORT_LOP_DAYS } from "@/lib/hr/short-leave";
 
@@ -165,6 +166,42 @@ export function isPayrollWorkingDay(date: Date, shiftIn: ShiftCtx | undefined): 
   );
 }
 
+/** Builds the test every pay path (generate, Step 1 LOP list, exit salary)
+ *  applies before charging an attendance penalty row: the date must be one
+ *  the employee was due to work — their shift's working day and not a
+ *  public/company holiday. Coming in on a day off is the employee's choice;
+ *  whatever status the clock stamped (a 6h Sunday reads `half_day` against
+ *  the 9h bar), it never costs pay.
+ *   • Optional holidays are NOT days off (same as auto-LOP).
+ *   • A date before the employee's current shift took effect is not
+ *     re-judged (shiftIfGoverns): the stored status stands, so a working
+ *     Saturday under the old calendar keeps its charge. */
+export async function payrollDueDayTest(
+  userIds: number[], firstDay: Date, lastDay: Date,
+): Promise<(userId: number, date: Date) => boolean> {
+  const [shifts, holidays] = await Promise.all([
+    shiftContextForUsers(userIds),
+    prisma.holidayCalendar.findMany({
+      where: { date: { gte: firstDay, lte: lastDay }, NOT: { type: "optional" } },
+      select: { date: true },
+    }),
+  ]);
+  const holidaySet = new Set(holidays.map((h) => ymd(h.date)));
+  return (userId, date) => {
+    if (holidaySet.has(ymd(date))) return false;
+    const shift = shifts.get(userId);
+    if (shift && !shiftIfGoverns(date, shift)) return true;
+    return isPayrollWorkingDay(date, shift);
+  };
+}
+
+/** True when `date` is a day off for the user (same rule as payrollDueDayTest).
+ *  Punch / clock-out paths use it so work on a day off is stamped `present`,
+ *  never `late` / `half_day` — coming in on a day off is the employee's choice. */
+export async function isOffDay(userId: number, date: Date): Promise<boolean> {
+  return !(await payrollDueDayTest([userId], date, date))(userId, date);
+}
+
 /**
  * Price every unresolved missed clock-out in [firstDay, lastDay] for the
  * given users. Mirrors auto-LOP's decision table, evaluated fresh at call
@@ -238,6 +275,7 @@ export async function priceMissedSwipes(opts: {
   ]);
   const holidaySet = new Set(holidays.map((h) => ymd(h.date)));
   const isOpen = (s: string) => (OPEN_REQUEST_STATUSES as readonly string[]).includes(s);
+  const openRequestRows = new Set<number>();
 
   const out: MissedSwipeCharge[] = [];
   for (const r of rows) {
@@ -258,16 +296,17 @@ export async function priceMissedSwipes(opts: {
       continue;
     }
 
-    const reg = regs.find((x) => x.userId === r.userId && ymd(x.date) === key);
-    const od = ods.find((x) => x.userId === r.userId && ymd(x.date) === key);
-    const co = compOffs.find((x) => x.userId === r.userId && ymd(x.workedDate) === key);
-    const wfh = wfhs.find((x) => x.userId === r.userId && ymd(x.date) === key);
-    const dayLeaves = leaves.filter((l) => l.userId === r.userId && key >= ymd(l.fromDate) && key <= ymd(l.toDate));
-    const openReq = [reg, od, co, wfh, ...dayLeaves].find((x) => x && isOpen(x.status));
-    if (openReq) {
-      out.push({ ...base, charge: 0, reason: "Request awaiting decision — resolve before generating", pendingDecision: "open_request" });
-      continue;
-    }
+    // A request still awaiting FINAL approval protects nothing (HR 2026-12-08):
+    // the day is priced as if it didn't exist, and flagged so HR can get it
+    // decided. Only final (approved / rejected) requests feed the rules below.
+    const final = <T extends { status: string }>(x: T | undefined) => (x && !isOpen(x.status) ? x : undefined);
+    const allLeaves = leaves.filter((l) => l.userId === r.userId && key >= ymd(l.fromDate) && key <= ymd(l.toDate));
+    const sameDay = (x: { userId: number; date: Date }) => x.userId === r.userId && ymd(x.date) === key;
+    const regAny = regs.find(sameDay), odAny = ods.find(sameDay), wfhAny = wfhs.find(sameDay);
+    const coAny = compOffs.find((x) => x.userId === r.userId && ymd(x.workedDate) === key);
+    if ([regAny, odAny, coAny, wfhAny, ...allLeaves].some((x) => x && isOpen(x.status))) openRequestRows.add(r.id);
+    const reg = final(regAny), od = final(odAny), co = final(coAny);
+    const dayLeaves = allLeaves.filter((l) => !isOpen(l.status));
     if (reg || od || co) {
       // Approved regularization / OD / comp-off asserts the day was worked.
       out.push({ ...base, charge: 0, reason: "Covered by approved regularization / OD / comp-off" });
@@ -313,7 +352,61 @@ export async function priceMissedSwipes(opts: {
     }
     out.push({ ...base, charge: 0.5, reason: "Missed clock-out, not regularized (auto ½ day)" });
   }
+  // Flag every row a pending request touches, whatever it was priced at.
+  for (const c of out) {
+    if (!openRequestRows.has(c.attendanceId)) continue;
+    c.pendingDecision = "open_request";
+    c.reason += " — a request is awaiting final approval; unpaid until approved";
+  }
   return out;
+}
+
+export type PendingRequestCharge = { userId: number; date: string; charge: number; reason: string };
+
+/**
+ * Days nobody worked that only a request still awaiting FINAL approval covers
+ * (leave of any type, regularization, WFH, on-duty) — unpaid until that
+ * approval lands (HR 2026-12-08). Auto-LOP leaves such days without a row
+ * (an in-flight request shields them), so before this payroll paid them
+ * for free: Riya's 5-day CL and Yuvraj's 4-day LWP in Nov 2026.
+ *   • Only due days (payrollDueDayTest) up to today; 1 day each.
+ *   • Days with an attendance row are left to the attendance rules: the
+ *     person came in, and a pending half-day leave on a `half_day` row
+ *     already costs its 0.5 (the half-day excuse needs approval).
+ * ponytail: no automatic pay-back — a request approved after the month is
+ * locked has to be paid back by HR (ad-hoc) until arrears are built.
+ */
+export async function pricePendingRequests(opts: { userIds: number[]; firstDay: Date; lastDay: Date }): Promise<PendingRequestCharge[]> {
+  const { userIds, firstDay, lastDay } = opts;
+  if (userIds.length === 0) return [];
+  const OPEN = [...OPEN_REQUEST_STATUSES];
+  const inRange = { userId: { in: userIds }, date: { gte: firstDay, lte: lastDay }, status: { in: OPEN } };
+  const [leaves, regs, wfhs, ods, rows, isDue] = await Promise.all([
+    prisma.leaveApplication.findMany({
+      where: { userId: { in: userIds }, status: { in: OPEN }, fromDate: { lte: lastDay }, toDate: { gte: firstDay } },
+      select: { userId: true, fromDate: true, toDate: true, leaveType: { select: { name: true } } },
+    }),
+    prisma.attendanceRegularization.findMany({ where: inRange, select: { userId: true, date: true } }),
+    prisma.wFHRequest.findMany({ where: inRange, select: { userId: true, date: true } }),
+    prisma.onDutyRequest.findMany({ where: inRange, select: { userId: true, date: true } }),
+    prisma.attendance.findMany({ where: { userId: { in: userIds }, date: { gte: firstDay, lte: lastDay } }, select: { userId: true, date: true } }),
+    payrollDueDayTest(userIds, firstDay, lastDay),
+  ]);
+  const today = istTodayDateOnly();
+  const hasRow = new Set(rows.map((r) => `${r.userId}|${ymd(r.date)}`));
+  const out = new Map<string, PendingRequestCharge>();
+  const add = (userId: number, d: Date, what: string) => {
+    const key = `${userId}|${ymd(d)}`;
+    if (d < firstDay || d > lastDay || d > today || hasRow.has(key) || out.has(key) || !isDue(userId, d)) return;
+    out.set(key, { userId, date: ymd(d), charge: 1, reason: `${what} awaiting final approval — unpaid until approved` });
+  };
+  for (const l of leaves) {
+    for (let d = new Date(l.fromDate); d <= l.toDate; d = new Date(d.getTime() + 86_400_000)) add(l.userId, d, l.leaveType?.name ?? "Leave");
+  }
+  for (const r of regs) add(r.userId, r.date, "Regularization");
+  for (const r of wfhs) add(r.userId, r.date, "WFH request");
+  for (const r of ods) add(r.userId, r.date, "On-duty request");
+  return [...out.values()];
 }
 
 /**

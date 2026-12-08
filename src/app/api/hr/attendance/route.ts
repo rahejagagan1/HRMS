@@ -5,6 +5,7 @@ import { canViewDoorEntryLog } from "@/lib/access";
 import { istTodayDateOnly } from "@/lib/ist-date";
 import { dayBars, isHalfDayReason } from "@/lib/hr/day-rules";
 import { shortLeaveDayState, resolveShortLeaveDayStatus, isShortLeaveReason } from "@/lib/hr/short-leave";
+import { payrollDueDayTest } from "@/lib/hr/lop-integrity";
 
 // GET /api/hr/attendance?userId=X&month=2026-04
 export async function GET(req: NextRequest) {
@@ -151,6 +152,7 @@ export async function GET(req: NextRequest) {
     //
     // Open sessions (no clockOut) are skipped — that's "live time" the
     // client renders on top of the stored snapshot, not committed work.
+    const isDueDay = await payrollDueDayTest([targetUserId], fromDate, toDate);
     function rederive(sess: SessRow[], existingStatus: string, recDate: Date): { totalMinutes: number; status: string } {
       let secs = 0;
       for (const s of sess) {
@@ -172,6 +174,11 @@ export async function GET(req: NextRequest) {
         || existingStatus === "half_day"
         || existingStatus === "missed_clock_out";
       if (!isClockStatus) return { totalMinutes, status: existingStatus };
+      // Day off worked by choice → present (missed_clock_out keeps its own
+      // pricing path, which already ignores off days).
+      if (existingStatus !== "missed_clock_out" && !isDueDay(targetUserId, recDate)) {
+        return { totalMinutes, status: "present" };
+      }
       // Full/half bars come from the employee's SHIFT (Saturday-aware, via the
       // shared day-rules) — NOT a hardcoded 9h/4.5h. This is what a short
       // Saturday needs: a completed 6h Saturday reads as present, not half-day.

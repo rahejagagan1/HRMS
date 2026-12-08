@@ -15,7 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAuth, canViewSalary, serverError } from "@/lib/api-auth";
 import { resolveBrandScope } from "@/lib/hr/brand-scope";
-import { priceMissedSwipes, findTamperedRows, shiftContextForUsers, isPayrollWorkingDay, longLwpDates } from "@/lib/hr/lop-integrity";
+import { priceMissedSwipes, findTamperedRows, shiftContextForUsers, isPayrollWorkingDay, longLwpDates, payrollDueDayTest, pricePendingRequests } from "@/lib/hr/lop-integrity";
 import { unpaidLeaveDayWeight, isHalfDayLeave } from "@/lib/hr/short-leave";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
       // we can surface the exact day and reason. Mirrors payroll/generate:
       // full-day = absent + lop (1.0 each); half-day = half_day + half_day_lop
       // (0.5 each).
-      const attRows = await prisma.$queryRawUnsafe<{
+      const attRowsAll = await prisma.$queryRawUnsafe<{
         userId: number; userName: string; employeeId: string | null; date: Date; status: string;
       }[]>(
         `SELECT a."userId", u.name AS "userName", ep."employeeId", a.date, a.status
@@ -108,6 +108,9 @@ export async function GET(req: NextRequest) {
           ORDER BY a."userId", a.date ASC`,
         monthStart, monthEnd, ...brandArgs,
       );
+      // Off days never charge — same test payroll/generate applies.
+      const isDueDay = await payrollDueDayTest(Array.from(new Set(attRowsAll.map((r) => r.userId))), monthStart, monthEnd);
+      const attRows = attRowsAll.filter((r) => isDueDay(r.userId, new Date(r.date)));
       const byUser = new Map<number, LopRow>();
       const getRow = (userId: number, userName: string, employeeId: string | null): LopRow => {
         let row = byUser.get(userId);
@@ -147,11 +150,13 @@ export async function GET(req: NextRequest) {
       const scopedUsers = await prisma.$queryRawUnsafe<{
         userId: number; userName: string; employeeId: string | null;
       }[]>(
-        `SELECT DISTINCT a."userId", u.name AS "userName", ep."employeeId"
-           FROM "Attendance" a
-           JOIN "User" u ON u.id = a."userId"
-      LEFT JOIN "EmployeeProfile" ep ON ep."userId" = a."userId"
-          WHERE a.date >= $1 AND a.date <= $2
+        // Active users too, not only those with a row this month: someone on a
+        // pending leave all month has no row but is still charged (1c).
+        `SELECT u.id AS "userId", u.name AS "userName", ep."employeeId"
+           FROM "User" u
+      LEFT JOIN "EmployeeProfile" ep ON ep."userId" = u.id
+          WHERE (u."isActive" = TRUE
+                 OR EXISTS (SELECT 1 FROM "Attendance" a WHERE a."userId" = u.id AND a.date >= $1 AND a.date <= $2))
             ${brandClause}`,
         monthStart, monthEnd, ...brandArgs,
       );
@@ -178,6 +183,17 @@ export async function GET(req: NextRequest) {
             detail: c.reason,
           });
         }
+      }
+      // 1c) Unworked days only a request awaiting FINAL approval covers —
+      // unpaid until approved, same shared rule payroll/generate charges.
+      for (const c of await pricePendingRequests({ userIds: scopedIds, firstDay: monthStart, lastDay: monthEnd })) {
+        const u = scopedById.get(c.userId);
+        if (!u) continue;
+        const row = getRow(c.userId, u.userName, u.employeeId);
+        row.absentDays += 1;
+        row.lopDays += c.charge;
+        row.dates.push({ date: c.date, reason: c.reason, weight: c.charge });
+        warnings.push({ userId: c.userId, userName: u.userName, date: c.date, kind: "open_request", detail: c.reason });
       }
       for (const t of tampered) {
         warnings.push({
