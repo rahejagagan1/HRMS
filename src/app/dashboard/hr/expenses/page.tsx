@@ -14,6 +14,7 @@ const TOP_TABS = [
   { key: "home",        label: "HOME",              href: "/dashboard/hr/home"  },
   { key: "attendance",  label: "ATTENDANCE",        href: "/dashboard/hr/attendance" },
   { key: "leave",       label: "LEAVE",             href: "/dashboard/hr/leaves"     },
+  { key: "policy", label: "LEAVE & ATTENDANCE POLICY", href: "/dashboard/hr/leaves/policy" },
   { key: "performance", label: "PERFORMANCE",       href: "/dashboard/hr/goals"      },
   { key: "apps",        label: "APPS",              href: "/dashboard/hr/apps"       },
 ];

@@ -84,3 +84,6 @@ logs/
 # Local probe / smoke-test artifacts produced by scripts/
 /tmp-*.pdf
 /tmp-*.docx
+
+# Confidential policy PDFs: the repo is public; copy to the server by hand
+docs/policies/*.pdf
