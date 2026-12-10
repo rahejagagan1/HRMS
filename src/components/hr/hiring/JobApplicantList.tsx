@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import CandidateDrawer from "./CandidateDrawer";
 import AddApplicantModal from "./AddApplicantModal";
+import { BrandIcon, platformForSource } from "./JobShareDialog";
 import ArchiveCandidateModal from "./ArchiveCandidateModal";
 
 type Stage = { id: number; key: string; label: string; sortOrder: number; kind: string; color: string };
@@ -464,7 +465,8 @@ export default function JobApplicantList({ jobId, jobTitle = "this job" }: { job
                         )}
                       </div>
                     ) : c.source ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10.5px] font-medium">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10.5px] font-medium">
+                        {(() => { const p = platformForSource(c.source); return p && <BrandIcon p={p} size={12} />; })()}
                         {c.source}
                       </span>
                     ) : (

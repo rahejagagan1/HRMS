@@ -263,6 +263,7 @@ export default function JobsTab({
   const [showCreate, setShowCreate] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [shareJob, setShareJob]     = useState<Job | null>(null);
+  const [shareAll, setShareAll]     = useState(false);
   const [menuJobId, setMenuJobId]   = useState<number | null>(null);
   const [busyJobId, setBusyJobId]   = useState<number | null>(null);
 
@@ -563,6 +564,14 @@ export default function JobsTab({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
+            {/* Share openings — platform-tagged links to /jobs + every open role */}
+            <button
+              onClick={() => setShareAll(true)}
+              className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:border-slate-300 text-[12px] font-semibold text-slate-700 transition-colors"
+            >
+              <Share2 size={14} className="text-[#3b82f6]" /> Share openings
+            </button>
+
             {/* Priority toggle */}
             <label className="inline-flex items-center gap-2 cursor-pointer select-none h-9 px-3 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors">
               <span className="relative inline-block h-4 w-7">
@@ -710,6 +719,7 @@ export default function JobsTab({
           onClose={() => setShareJob(null)}
         />
       )}
+      {shareAll && <JobShareDialog baseUrl={baseUrl} onClose={() => setShareAll(false)} />}
     </div>
   );
 }
