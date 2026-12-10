@@ -31,6 +31,30 @@ const ALLOWED_EXTS = new Set([
   ".txt", ".md", ".html", ".htm",
 ]);
 
+// job_src cookie value (a ?src= tag or a referrer hostname) → label.
+const SOURCES: [string[], string][] = [
+  [["instagram", "ig", "instagram.com"],                     "Instagram"],
+  [["facebook", "fb", "facebook.com", "fb.com"],             "Facebook"],
+  [["linkedin", "linkedin.com", "lnkd.in"],                  "LinkedIn"],
+  [["youtube", "yt", "youtube.com", "youtu.be"],             "YouTube"],
+  [["whatsapp", "wa", "whatsapp.com", "wa.me"],              "WhatsApp"],
+  [["twitter", "x", "x.com", "twitter.com", "t.co"],         "X (Twitter)"],
+  [["threads", "threads.net", "threads.com"],                "Threads"],
+  [["telegram", "t.me", "telegram.org"],                     "Telegram"],
+  [["email", "mail"],                                        "Email"],
+  [["naukri", "naukri.com"],                                 "Naukri"],
+  [["indeed", "indeed.com"],                                 "Indeed"],
+  [["instahyre", "instahyre.com"],                           "Instahyre"],
+  [["wellfound", "wellfound.com", "angel.co"],               "Wellfound"],
+  [["google", "google.com", "google.co.in"],                 "Google"],
+];
+function sourceLabelFor(raw: string | undefined): string | null {
+  const v = String(raw || "").toLowerCase().replace(/[^a-z0-9._-]/g, "").replace(/^www\./, "").slice(0, 40);
+  if (!v) return null;
+  const hit = SOURCES.find(([keys]) => keys.some((k) => v === k || v.endsWith("." + k)));
+  return hit ? hit[1] : v; // unknown tag/site: show it as-is so HR still sees it
+}
+
 export async function POST(req: NextRequest) {
   try {
     const form = await req.formData();
@@ -354,20 +378,11 @@ export async function POST(req: NextRequest) {
     // landed and the candidate isn't lost.
     if (applicationId) {
       const brand = String(opening.brand || "").toLowerCase();
-      // Prefer the HTTP Referer when the request came from a known
-      // partner domain so HR can distinguish syndicated postings.
-      const ref = String(req.headers.get("referer") || "");
-      let host = "";
-      try { host = new URL(ref).hostname.replace(/^www\./, ""); } catch {}
-      const partnerHosts: Record<string, string> = {
-        "linkedin.com":   "LinkedIn",
-        "naukri.com":     "Naukri",
-        "instahyre.com":  "Instahyre",
-        "indeed.com":     "Indeed",
-        "wellfound.com":  "Wellfound",
-        "angel.co":       "Wellfound",
-      };
-      const partnerLabel = Object.entries(partnerHosts).find(([h]) => host.endsWith(h))?.[1] || null;
+      // Where the candidate landed from — set by jobs/SourceTracker on
+      // their first /jobs page view (?src= tag or external referrer).
+      // The submit request's own Referer is always our /jobs/apply page,
+      // so it can't be used here.
+      const partnerLabel = sourceLabelFor(req.cookies.get("job_src")?.value);
       const brandLabel =
         brand === "nb_media" ? "NB Media Careers" :
         brand === "yt_labs"  ? "YT Labs Careers"  :

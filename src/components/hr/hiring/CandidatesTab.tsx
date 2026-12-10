@@ -20,6 +20,7 @@ import {
 import CandidateDrawer from "./CandidateDrawer";
 import CandidateActionModal, { type CandidateAction } from "./CandidateActionModal";
 import ArchiveCandidateModal from "./ArchiveCandidateModal";
+import { BrandIcon, platformForSource } from "./JobShareDialog";
 
 type Stage = { id: number; key: string; label: string; color: string; kind: string; sortOrder?: number };
 type Candidate = {
@@ -397,7 +398,10 @@ export default function CandidatesTab() {
                     <td className="px-3 py-3.5 cursor-pointer" onClick={() => setActiveId(c.id)}>
                       {c.source ? (
                         <div>
-                          <p className="text-[12.5px] font-medium text-slate-800">{c.source}</p>
+                          <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-800">
+                            {(() => { const p = platformForSource(c.source); return p && <BrandIcon p={p} size={13} />; })()}
+                            {c.source}
+                          </p>
                           <p className="text-[10.5px] text-slate-400 mt-0.5">{sourceCategory(c.source)}</p>
                         </div>
                       ) : (
