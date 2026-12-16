@@ -1,5 +1,5 @@
-// Reminds leaving employees to complete their Exit Survey ~2 days before
-// their last working day via BOTH channels (same as the weekly pulse /
+// Reminds leaving employees to complete their Exit Survey as soon as they
+// enter the exit process, via BOTH channels (same as the weekly pulse /
 // monthly survey): an in-app bell notification (with a "Complete exit
 // survey" CTA) AND an email. Once per exit (stamped surveyReminderSentAt);
 // skips anyone who already submitted.
@@ -36,7 +36,7 @@ export async function sendExitSurveyReminders(): Promise<number> {
           userId: t.userId,
           type: "exit_survey",
           title: "Complete your Exit Survey",
-          body: `Your last working day is ${whenText}. Please complete your exit survey before you clock out on your final day.`,
+          body: `Your last working day is ${whenText}. Please complete your exit survey — it's required before you can clock out.`,
           linkUrl: SURVEY_URL,
         }],
       });

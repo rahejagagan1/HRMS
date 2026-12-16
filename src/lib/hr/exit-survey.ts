@@ -7,16 +7,17 @@
 // read/written via raw SQL (isolated) to dodge the stale-Prisma-client
 // drift gotcha until `prisma generate` runs on the next VPS build.
 import prisma from "@/lib/prisma";
-import { EXIT_WINDOW_DAYS, validateExitResponses } from "./exit-survey-spec";
+import { validateExitResponses } from "./exit-survey-spec";
 
 export * from "./exit-survey-spec";
 
 // ── Due / window logic ──────────────────────────────────────────────
 export type DueExit = { exitId: number; lastWorkingDay: string; submitted: boolean };
 
-// The active exit in the survey window for a user (last working day from
-// 30 days ago up to EXIT_WINDOW_DAYS ahead, not yet fully exited). null
-// when the user isn't a near-leaver.
+// The user's active exit, if any. The survey window opens the moment the
+// user enters the exit process (an EmployeeExit row exists, any status but
+// 'exited') and stays open until 30 days past the last working day. null
+// when the user isn't leaving.
 export async function getWindowExitForUser(userId: number): Promise<DueExit | null> {
   const rows = await prisma.$queryRawUnsafe<any[]>(
     `SELECT e.id AS "exitId", e."lastWorkingDay", s."employeeSubmittedAt"
@@ -24,11 +25,10 @@ export async function getWindowExitForUser(userId: number): Promise<DueExit | nu
        LEFT JOIN "ExitSurvey" s ON s."exitId" = e.id
       WHERE e."userId" = $1
         AND e.status <> 'exited'
-        AND e."lastWorkingDay" <= CURRENT_DATE + ($2 || ' days')::interval
         AND e."lastWorkingDay" >= CURRENT_DATE - INTERVAL '30 days'
       ORDER BY e."lastWorkingDay" ASC
       LIMIT 1`,
-    userId, String(EXIT_WINDOW_DAYS),
+    userId,
   );
   const r = rows[0];
   if (!r) return null;
@@ -100,8 +100,9 @@ export async function getExitSurveyForUser(userId: number): Promise<ExitSurveyVi
 // ── Email reminder cron support ─────────────────────────────────────
 export type ReminderTarget = { exitId: number; userId: number; name: string; email: string; businessUnit: string | null; lastWorkingDay: string };
 
-// Exits entering the window that still need the reminder email and haven't
-// been submitted. Sent once (surveyReminderSentAt stamp).
+// Exits (any status but 'exited') that still need the reminder and haven't
+// been submitted — sent as soon as the user enters the exit process. Sent
+// once (surveyReminderSentAt stamp).
 export async function listExitsNeedingReminder(): Promise<ReminderTarget[]> {
   const rows = await prisma.$queryRawUnsafe<any[]>(
     `SELECT e.id AS "exitId", e."userId", e."lastWorkingDay",
@@ -114,9 +115,7 @@ export async function listExitsNeedingReminder(): Promise<ReminderTarget[]> {
         AND e."surveyReminderSentAt" IS NULL
         AND s."employeeSubmittedAt" IS NULL
         AND u."isActive" = true
-        AND e."lastWorkingDay" <= CURRENT_DATE + ($1 || ' days')::interval
         AND e."lastWorkingDay" >= CURRENT_DATE - INTERVAL '7 days'`,
-    String(EXIT_WINDOW_DAYS),
   );
   return rows.map((r) => ({
     exitId: r.exitId,

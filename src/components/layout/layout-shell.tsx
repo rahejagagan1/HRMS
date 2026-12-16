@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Sidebar from "./sidebar";
 import Header from "./header";
+import ExitSurveyAutoPrompt from "@/components/hr/ExitSurveyAutoPrompt";
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -81,6 +82,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
                 cleanly against the brand block so they read as one strip. */}
             <main className="ml-[92px] flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip bg-[#f4f7fb]">
                 <Header />
+                <ExitSurveyAutoPrompt />
                 <div className={contentCls}>
                     {children}
                 </div>
