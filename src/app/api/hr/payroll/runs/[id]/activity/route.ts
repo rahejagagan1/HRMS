@@ -9,6 +9,7 @@ import { requireAuth, canViewSalary, serverError } from "@/lib/api-auth";
 //   • PayrollRun          (this exact id)
 //   • Payslip / EmployeeBonus / SalaryStructure (during the run's month
 //     — those are the audited surfaces that affect the cycle)
+// Only actions by HR users (orgLevel/role hr_manager) are listed.
 // Sorted newest first, capped at 20 (the rail is tight).
 export const dynamic = "force-dynamic";
 
@@ -30,8 +31,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const monthStart = new Date(Date.UTC(run.year, run.month,     1));
     const monthEnd   = new Date(Date.UTC(run.year, run.month + 1, 1));
 
+    // Only HR's own actions appear in the rail. Everything is still recorded
+    // in AuditLog; entries by anyone else (developers, members, system jobs)
+    // are just not listed here.
+    const hrUsers = await prisma.user.findMany({
+      where: { OR: [{ orgLevel: "hr_manager" }, { role: "hr_manager" }] },
+      select: { id: true },
+    });
+
     const rows = await prisma.auditLog.findMany({
       where: {
+        actorId: { in: hrUsers.map((u) => u.id) },
         OR: [
           { entityType: "PayrollRun", entityId: String(runId) },
           { entityType: { in: ["Payslip", "EmployeeBonus", "SalaryStructure"] }, createdAt: { gte: monthStart, lt: monthEnd } },

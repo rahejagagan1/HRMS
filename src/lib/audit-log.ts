@@ -20,6 +20,8 @@ import prisma from "./prisma";
  * working when the generated Prisma client is briefly out-of-date with the
  * latest schema (e.g. before `prisma generate` has been re-run on a dev box).
  */
+const HR_ONLY_ENTITY_TYPES = new Set(["PayrollRun", "Payslip", "EmployeeBonus", "SalaryStructure"]);
+
 export async function writeAuditLog(args: {
   req?: NextRequest | Request;
   actorId?: number | null;
@@ -32,6 +34,17 @@ export async function writeAuditLog(args: {
   metadata?: any;
 }): Promise<void> {
   try {
+    // Payroll activity is recorded for HR only: actions on these entities by
+    // anyone else (developers, members, system jobs) are not logged.
+    if (HR_ONLY_ENTITY_TYPES.has(args.entityType)) {
+      if (!args.actorId) return;
+      const actor = await prisma.user.findUnique({
+        where: { id: args.actorId },
+        select: { role: true, orgLevel: true },
+      });
+      if (actor?.orgLevel !== "hr_manager" && actor?.role !== "hr_manager") return;
+    }
+
     const ip =
       args.req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       args.req?.headers.get("x-real-ip") ||
