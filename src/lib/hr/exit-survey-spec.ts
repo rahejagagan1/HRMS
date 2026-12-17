@@ -2,8 +2,6 @@
 // so the employee form page and the HR profile tab can import it. The
 // server logic lives in ./exit-survey.ts and re-exports from here.
 
-export const EXIT_WINDOW_DAYS = 2;
-
 export type ExitQType = "rating5" | "rating10" | "single" | "yesno" | "yesnomaybe" | "text";
 export type ExitQuestion = {
   id: string;

@@ -68,9 +68,8 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Exit-survey gate ───────────────────────────────────────
-    // A leaving employee (filed exit, last working day within the
-    // survey window) must submit their Exit Survey before clocking
-    // out. Same hard-block pattern as the Pulse gate above.
+    // A leaving employee (from the moment they enter the exit process)
+    // must submit their Exit Survey before clocking out. Same hard-block pattern as the Pulse gate above.
     if (!isSystemCaller && (await isExitSurveyDue(userId))) {
       return NextResponse.json({
         error: "Please complete your Exit Survey before clocking out.",

@@ -215,7 +215,7 @@ export default function ExitDetailDrawer({
             </div>
           ) : (
             <>
-              {tab === "summary"  && <SummaryTab  data={data} onChanged={() => { refetch(); onChanged(); }} />}
+              {tab === "summary"  && <SummaryTab  data={data} onChanged={() => { refetch(); onChanged(); }} onClose={onClose} />}
               {tab === "finances" && <FinancesTab data={data} onRefresh={() => { refetch(); onChanged(); }} />}
               {tab === "survey"   && <SurveyTab   data={data} onChanged={() => { refetch(); onChanged(); }} />}
               {tab === "tasks"    && <TasksTab    data={data} onChanged={() => { refetch(); onChanged(); }} />}
@@ -232,8 +232,8 @@ export default function ExitDetailDrawer({
 /* ── Summary tab ──────────────────────────────────────────────────────── */
 
 function SummaryTab({
-  data, onChanged,
-}: { data: ExitDetail; onChanged: () => void }) {
+  data, onChanged, onClose,
+}: { data: ExitDetail; onChanged: () => void; onClose: () => void }) {
   const e = data.exit;
 
   const setStatus = async (next: string) => {
@@ -243,10 +243,12 @@ function SummaryTab({
     });
     onChanged();
   };
-  // Rehire — records the new joining date and switches the account back on
-  // in one call. The exit row is deliberately KEPT (its F&F settlement,
-  // notes, tasks and survey hang off it), so the previous stint's history
-  // survives; `rehiredAt` is what every "has this person left?" check reads.
+  // Rehire — POST /api/hr/exits/[id]/rehire brings them back as a clean
+  // hire in one transaction: account reactivated, joining date set to the
+  // rejoin date, this year's leave balances re-seeded, and the exit row
+  // archived to AuditLog then deleted (so they leave the offboard list and
+  // can be exited again later). The exit no longer exists afterwards, so
+  // the drawer closes on success.
   const [rehireOpen, setRehireOpen] = useState(false);
   const [rehireDate, setRehireDate] = useState("");
   const [rehireBusy, setRehireBusy] = useState(false);
@@ -254,9 +256,9 @@ function SummaryTab({
     if (!rehireDate) return;
     setRehireBusy(true);
     try {
-      const res = await fetch(`/api/hr/exits/${e.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rehiredAt: rehireDate }),
+      const res = await fetch(`/api/hr/exits/${e.id}/rehire`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rejoinDate: rehireDate }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -265,6 +267,7 @@ function SummaryTab({
       }
       setRehireOpen(false);
       onChanged();
+      onClose();
     } finally { setRehireBusy(false); }
   };
 

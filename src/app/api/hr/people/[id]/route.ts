@@ -96,6 +96,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     // Shared RBAC-aware gate (HR_CONFIDENTIAL via designation) — replaces
     // the inline orgLevel-only check.
     const canSeeExitBadge = canViewExitBadge(sUserBadge, isSelfForBadge);
+    // Leadership (CEO) may open the Exit Survey tab (the survey API gates on
+    // isLeadershipOrHR) but must not see the exit badge/details. Look the exit
+    // row up for them too, but only expose a boolean `hasExitRecord`.
+    const canSeeExitSurvey = canSeeExitBadge || isLeadershipOrHR(sUserBadge);
 
     const today = istTodayDateOnly();
 
@@ -161,7 +165,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
       // Exit row (notice-period / exited badge) — only for HR team,
       // developers, and the profile owner (mirrors canViewExitBadge).
-      canSeeExitBadge
+      canSeeExitSurvey
         ? prisma.$queryRawUnsafe<Array<ExitRow>>(
             `SELECT id, status, "exitType",
                     to_char("resignationDate", 'YYYY-MM-DD') AS "resignationDate",
@@ -254,7 +258,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       todayAttendance: todayAtt
         ? { ...todayAtt, hasOpenSession }
         : null,
-      activeExit,
+      activeExit:    canSeeExitBadge ? activeExit : null,
+      hasExitRecord: canSeeExitSurvey && !!activeExit,
     };
     // Never cache this employee payload (it's PII and changes on every
     // document add/delete, profile edit, etc.). Without this, a browser or

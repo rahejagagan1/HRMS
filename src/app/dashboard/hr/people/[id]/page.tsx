@@ -23,7 +23,7 @@ import {
 import { DatePicker as SharedDatePicker } from "@/components/ui/date-picker";
 import { DateField } from "@/components/ui/date-field";
 import PerformancePlanModal from "@/components/hr/PerformancePlanModal";
-import { isHRAdmin as canViewAsHRAdmin, canViewSalary, canViewEmployeeDocuments, canViewExitBadge } from "@/lib/access";
+import { isHRAdmin as canViewAsHRAdmin, canViewSalary, canViewEmployeeDocuments, canViewExitBadge, isLeadershipOrHR } from "@/lib/access";
 import { isGaganDeveloper } from "@/lib/gagan-dev";
 import ExitSurveyTab from "@/components/hr/ExitSurveyTab";
 import { can } from "@/lib/permissions/can";
@@ -449,7 +449,10 @@ export default function EmployeeDetailPage() {
     if (t === "Finances"     && !showFinancesTab)   return false;
     if (t === "Attendance"   && !showAttendanceTab) return false;
     if (t === "Documents"    && !showDocumentsTab)  return false;
-    if (t === "Exit Survey"  && !(canViewExitBadge(me, isSelfView) && (user as any)?.activeExit)) return false;
+    // Exit Survey tab: HR (via canViewExitBadge) plus the CEO, matching the
+    // API's isLeadershipOrHR gate. The notice-period badge stays HR-only —
+    // the CEO gets only the boolean `hasExitRecord`, never `activeExit`.
+    if (t === "Exit Survey"  && !((canViewExitBadge(me, isSelfView) || isLeadershipOrHR(me)) && ((user as any)?.activeExit || (user as any)?.hasExitRecord))) return false;
     return true;
   });
 
