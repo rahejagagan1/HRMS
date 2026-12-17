@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, resolveUserId, isLeadershipOrHR, serverError } from "@/lib/api-auth";
 import { getWindowExitForUser, getExitSurveyForUser, submitExitSurvey } from "@/lib/hr/exit-survey";
+import { sendExitSurveySubmittedEmail } from "@/lib/hr/exit-survey-submitted-email";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const answers = (body?.answers && typeof body.answers === "object") ? body.answers : {};
     await submitExitSurvey(me, answers);
+    // Email the responses to the brand HR managers + CEO. Never throws.
+    await sendExitSurveySubmittedEmail(me);
     return NextResponse.json({ ok: true });
   } catch (e: any) {
     const msg = e?.message || "Failed to submit";

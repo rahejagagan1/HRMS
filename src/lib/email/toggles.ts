@@ -47,6 +47,7 @@ export type EmailKey =
   | "probation_reminders"
   | "pip_reminders"
   | "exit_survey_reminders"
+  | "exit_survey_submitted"
   | "missing_doc_compliance"
   // Recipient-list controls (don't gate a specific email kind — they
   // gate whether a class of recipient is added to ANY admin-broadcast
@@ -88,7 +89,8 @@ export const EMAIL_TOGGLE_CATALOG: Array<{
   { key: "missed_attendance",   group: "Cron jobs",           label: "Missed attendance",     description: "Daily nudge to employees who didn't clock in." },
   { key: "probation_reminders", group: "Cron jobs",           label: "Probation ending",      description: "Heads-up email 14, 7, and 1 day before a new hire's probation ends. Goes to HR + the employee's reporting manager. Includes one-click extension links." },
   { key: "pip_reminders",       group: "Cron jobs",           label: "PIP review ending",     description: "Heads-up email 7 days before a Performance Improvement Plan's review date. Goes to HR + the employee's reporting manager, who reviews it in My Team → PIP Reviews." },
-  { key: "exit_survey_reminders", group: "Cron jobs",         label: "Exit survey reminder",  description: "Emails a leaving employee their Exit Survey link ~2 days before their last working day (the in-app bell notification always fires; this toggles just the email). Required before they clock out on their final day; HR sees responses on the profile → Exit Survey tab." },
+  { key: "exit_survey_reminders", group: "Cron jobs",         label: "Exit survey reminder",  description: "Emails a leaving employee their Exit Survey link as soon as they enter the exit process (the in-app bell notification always fires; this toggles just the email). Required before they can clock out; HR sees responses on the profile → Exit Survey tab." },
+  { key: "exit_survey_submitted", group: "Reports & Feedback", label: "Exit survey submitted", description: "When a leaving employee submits their Exit Survey, emails all their responses to the HR managers of the employee's brand and the CEO. The reporting manager is not copied (the survey rates them)." },
   { key: "missing_doc_compliance", group: "Cron jobs",        label: "Missing compliance docs", description: "Daily compliance sweep: warns employees whose PAN / Aadhaar / Education details are missing (after 7-day post-joining grace). Two days later, auto-creates a Violation and emails the employee + HR Manager + reporting manager. Toggle off to pause both the warning and the escalation." },
   { key: "dev_emails",          group: "Recipients",          label: "Notify developers",     description: "When ON, accounts listed in DEVELOPER_EMAILS env get copied on every admin-broadcast email (leave / WFH / on-duty / comp-off / regularize / feedback / job applications / reports / cron jobs). When OFF, developer accounts are silently dropped from every recipient list while still appearing in the system as users." },
 ];

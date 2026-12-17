@@ -5,6 +5,7 @@
 // (and some Gmail filters) downrank emails that lack a text fallback.
 
 import { appUrl } from "./transport";
+import { EXIT_SURVEY } from "../hr/exit-survey-spec";
 
 export type EmailContent = { subject: string; html: string; text: string };
 
@@ -1454,6 +1455,156 @@ export function exitSurveyReminderEmail(args: {
   `;
   const text = `Hi ${args.employeeName},\n\nYour last working day is ${lwd} (${when}). Please complete your Exit Survey. You'll need to submit it before you can clock out, and your feedback goes to HR.\n\nComplete it here: ${link}\n\nThank you, and all the best.`;
   return { subject, html: SHELL(subject, body), text };
+}
+
+// Sent to HR managers + the brand CEO when a leaving employee submits their
+// Exit Survey: a summary up top (averages, recommend score, reason, rejoin),
+// then every answer grouped by the same sections the employee filled.
+// CTA → the employee's profile, Exit Survey tab.
+export function exitSurveySubmittedEmail(args: {
+  userId: number;
+  employeeName: string;
+  employeeCode?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  managerName?: string | null;
+  exitType?: string | null;
+  lastWorkingDay?: string | null; // YYYY-MM-DD
+  submittedAt: Date;
+  answers: Record<string, unknown>;
+}): EmailContent {
+  const a = args.answers;
+  const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== "";
+  const link = `${appUrl()}/dashboard/hr/people/${args.userId}?tab=exit-survey`;
+  const dateOnly = (s: string) =>
+    new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+  const submitted = args.submittedAt.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+  });
+  const exitType = args.exitType ? args.exitType.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : null;
+
+  // Score colours — same bands as the profile tab (green → rose).
+  const band = (pct: number) =>
+    pct >= 0.8 ? { bg: "#ecfdf5", fg: "#047857", bd: "#a7f3d0" }
+  : pct >= 0.6 ? { bg: "#eff6ff", fg: "#1d4ed8", bd: "#bfdbfe" }
+  : pct >= 0.4 ? { bg: "#fffbeb", fg: "#b45309", bd: "#fde68a" }
+  :              { bg: "#fff1f2", fg: "#be123c", bd: "#fecdd3" };
+  const pill = (text: string, c: { bg: string; fg: string; bd: string }) =>
+    `<span style="display:inline-block;min-width:34px;text-align:center;padding:3px 8px;border-radius:6px;background:${c.bg};color:${c.fg};border:1px solid ${c.bd};font-size:12px;font-weight:700">${escape(text)}</span>`;
+  const scorePill = (n: number, max: number) => pill(`${n}/${max}`, band(n / max));
+  const neutral = { bg: "#f1f5f9", fg: "#334155", bd: "#e2e8f0" };
+
+  const avgOf = (sectionTitle: string) => {
+    const s = EXIT_SURVEY.find((x) => x.title === sectionTitle);
+    const nums = (s?.questions ?? [])
+      .filter((q) => q.type === "rating5")
+      .map((q) => Number(a[q.id]))
+      .filter((n) => n >= 1 && n <= 5);
+    return nums.length ? nums.reduce((x, y) => x + y, 0) / nums.length : null;
+  };
+  const overallAvg = avgOf("Overall Experience");
+  const managerAvg = avgOf("Manager Feedback");
+  const recommend = Number(a.recommend);
+  const reason = has(a.primaryReason)
+    ? (a.primaryReason === "Other" && has(a.primaryReasonOther) ? `Other: ${String(a.primaryReasonOther)}` : String(a.primaryReason))
+    : "—";
+
+  // At-a-glance tiles.
+  const tile = (label: string, value: string, c: { bg: string; fg: string; bd: string }) => `
+    <td width="25%" style="padding:4px;vertical-align:top">
+      <div style="background:${c.bg};border:1px solid ${c.bd};border-radius:8px;padding:10px 8px;text-align:center">
+        <div style="font-size:18px;font-weight:700;color:${c.fg};line-height:1.2">${escape(value)}</div>
+        <div style="margin-top:3px;font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#64748b">${label}</div>
+      </div>
+    </td>`;
+  const rejoin = has(a.wouldRejoin) ? String(a.wouldRejoin) : "—";
+  const rejoinColour = rejoin === "Yes" ? band(1) : rejoin === "No" ? band(0) : band(0.5);
+  const tiles = `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:16px 0 4px">
+      <tr>
+        ${tile("Overall", overallAvg !== null ? `${overallAvg.toFixed(1)}/5` : "—", overallAvg !== null ? band(overallAvg / 5) : neutral)}
+        ${tile("Recommend", recommend >= 1 ? `${recommend}/10` : "—", recommend >= 1 ? band(recommend / 10) : neutral)}
+        ${tile("Manager", managerAvg !== null ? `${managerAvg.toFixed(1)}/5` : "—", managerAvg !== null ? band(managerAvg / 5) : neutral)}
+        ${tile("Would rejoin", rejoin, rejoinColour)}
+      </tr>
+    </table>
+    <p style="margin:8px 0 0;font-size:13px;color:#334155"><strong style="color:#0f172a">Primary reason for leaving:</strong> ${escape(reason)}</p>`;
+
+  // Every answer, grouped by section.
+  const sections = EXIT_SURVEY.map((section) => {
+    const rows = section.questions.filter((q) => has(a[q.id]) && q.id !== "primaryReasonOther");
+    if (rows.length === 0) return "";
+    const body = rows.map((q) => {
+      const v = a[q.id];
+      if (q.type === "text") {
+        return `
+          <tr><td colspan="2" style="padding:10px 0 2px;font-size:12.5px;color:#475569">${escape(q.label)}</td></tr>
+          <tr><td colspan="2" style="padding:0 0 10px;border-bottom:1px solid #f1f5f9">
+            <div style="background:#f8fafc;border-left:3px solid #cbd5e1;border-radius:4px;padding:8px 12px;font-size:13px;line-height:1.55;color:#1e293b;white-space:pre-wrap">${escape(String(v))}</div>
+          </td></tr>`;
+      }
+      const value = q.type === "rating5" ? scorePill(Number(v), 5)
+                  : q.type === "rating10" ? scorePill(Number(v), 10)
+                  : q.id === "primaryReason" ? pill(reason, neutral)
+                  : pill(String(v), neutral);
+      return `
+        <tr>
+          <td style="padding:8px 12px 8px 0;font-size:12.5px;color:#475569;border-bottom:1px solid #f1f5f9;vertical-align:middle">${escape(q.label)}</td>
+          <td style="padding:8px 0;text-align:right;white-space:nowrap;border-bottom:1px solid #f1f5f9;vertical-align:middle">${value}</td>
+        </tr>`;
+    }).join("");
+    return `
+      <p style="margin:22px 0 4px;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b">${escape(section.title)}</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse">${body}</table>`;
+  }).join("");
+
+  const who = args.employeeCode ? `${args.employeeName} (${args.employeeCode})` : args.employeeName;
+  const subject = `Exit Survey submitted: ${who}`;
+  const body = `
+    <p style="margin:0 0 12px;font-size:14px">${escape(args.employeeName)} has submitted their Exit Survey. Their responses are below.</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
+      ${detailRow("Employee", escape(who))}
+      ${args.designation ? detailRow("Designation", escape(args.designation)) : ""}
+      ${args.department ? detailRow("Department", escape(args.department)) : ""}
+      ${args.managerName ? detailRow("Reports to", escape(args.managerName)) : ""}
+      ${exitType ? detailRow("Exit type", escape(exitType)) : ""}
+      ${args.lastWorkingDay ? detailRow("Last working day", escape(dateOnly(args.lastWorkingDay))) : ""}
+      ${detailRow("Submitted", escape(submitted))}
+    </table>
+    ${tiles}
+    ${sections}
+    ${ctaButton("Open in dashboard", link)}
+    <p style="margin:16px 0 0;font-size:11.5px;color:#94a3b8">Confidential: exit feedback is shared with HR and leadership only. Please don't forward it.</p>
+  `;
+
+  // Plain-text fallback.
+  const textLines: string[] = [
+    `${args.employeeName} has submitted their Exit Survey.`,
+    "",
+    `Employee: ${who}`,
+    ...(args.designation ? [`Designation: ${args.designation}`] : []),
+    ...(args.department ? [`Department: ${args.department}`] : []),
+    ...(args.managerName ? [`Reports to: ${args.managerName}`] : []),
+    ...(exitType ? [`Exit type: ${exitType}`] : []),
+    ...(args.lastWorkingDay ? [`Last working day: ${dateOnly(args.lastWorkingDay)}`] : []),
+    `Submitted: ${submitted}`,
+    "",
+    `Overall: ${overallAvg !== null ? `${overallAvg.toFixed(1)}/5` : "-"} | Recommend: ${recommend >= 1 ? `${recommend}/10` : "-"} | Manager: ${managerAvg !== null ? `${managerAvg.toFixed(1)}/5` : "-"} | Would rejoin: ${rejoin}`,
+    `Primary reason: ${reason}`,
+  ];
+  for (const section of EXIT_SURVEY) {
+    const rows = section.questions.filter((q) => has(a[q.id]) && q.id !== "primaryReasonOther");
+    if (rows.length === 0) continue;
+    textLines.push("", section.title.toUpperCase());
+    for (const q of rows) {
+      const v = a[q.id];
+      const shown = q.type === "rating5" ? `${v}/5` : q.type === "rating10" ? `${v}/10` : q.id === "primaryReason" ? reason : String(v);
+      textLines.push(q.type === "text" ? `- ${q.label}\n  ${shown}` : `- ${q.label}: ${shown}`);
+    }
+  }
+  textLines.push("", `Open in dashboard: ${link}`, "", "Confidential: please don't forward.");
+
+  return { subject, html: SHELL(subject.replace(`: ${who}`, ""), body), text: textLines.join("\n") };
 }
 
 // 7-day heads-up to brand HR + the employee's reporting manager that a
