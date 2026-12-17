@@ -18,7 +18,7 @@ import SelectField from "@/components/ui/SelectField";
 import { fbqTrack } from "@/components/meta-pixel";
 import {
   CheckCircle2, AlertCircle, User, Mail, Phone, Briefcase,
-  Building2, Clock, Link as LinkIcon, FileText, Upload, X,
+  Building2, Clock, Link as LinkIcon, FileText, X,
   Sparkles, Send, IndianRupee, MapPin,
 } from "lucide-react";
 
@@ -39,14 +39,6 @@ type Field = {
 };
 type Opening = { id: number; title: string; department: string | null; location: string | null };
 
-type ExperienceEntry = {
-  companyName: string;
-  jobTitle: string;
-  currentlyWorking: boolean;
-  dateOfJoining: string;
-  dateOfRelieving: string;
-  location: string;
-};
 type EducationEntry = {
   course: string;
   branch: string;
@@ -54,10 +46,6 @@ type EducationEntry = {
   endOfCourse: string;
   university: string;
   location: string;
-};
-const emptyExperience: ExperienceEntry = {
-  companyName: "", jobTitle: "", currentlyWorking: false,
-  dateOfJoining: "", dateOfRelieving: "", location: "",
 };
 const emptyEducation: EducationEntry = {
   course: "", branch: "", startOfCourse: "", endOfCourse: "",
@@ -136,39 +124,18 @@ export default function JobApplyPage() {
   const [parsing, setParsing] = useState(false);
   const [parsedFields, setParsedFields] = useState<string[]>([]); // names of fields we auto-filled, used for the success badge
   const [parseWarning, setParseWarning] = useState("");           // shown inline next to the resume so users see it
-  const [skills, setSkills] = useState<string[]>([]);             // tag-style skill chips
-  // Multi-file additional documents (portfolios, certificates, etc.).
-  // First slot mirrors the uploaded resume so HR sees a copy there
-  // automatically; the candidate can stack more on top.
-  const [additionalDocs, setAdditionalDocs] = useState<File[]>([]);
   const [consent, setConsent] = useState(false);                  // privacy-consent checkbox
-  // Repeatable experience/education sub-forms — each "+ Add" appends a
-  // blank entry which the candidate fills in. Serialized to JSON on
-  // submit so the existing `experienceDetails` / `educationDetails`
-  // text columns can hold the structured data.
-  const [experiences, setExperiences] = useState<ExperienceEntry[]>([]);
-  const [educations,  setEducations]  = useState<EducationEntry[]>([]);
-
-  // Custom screening questions configured per-job by HR under
-  // Hiring Setup → Application Form. Fetched once `roleId` resolves;
-  // answers live in `screeningAnswers` keyed by questionId.
-  type ScreeningQuestion = {
-    id:       number;
-    text:     string;
-    type:     "short_text" | "long_text" | "yes_no" | "multiple_choice" | "number" | "date" | "file";
-    options:  string[] | null;
-    required: boolean;
-  };
-  const [screeningQuestions, setScreeningQuestions] = useState<ScreeningQuestion[]>([]);
-  const [screeningAnswers,   setScreeningAnswers]   = useState<Record<number, string>>({});
+  // Education entries — filled by the resume parser (no manual form),
+  // serialized to JSON on submit into the `educationDetails` column.
+  const [educations, setEducations] = useState<EducationEntry[]>([]);
 
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   // ── Autosave (draft) ─────────────────────────────────────────
   // Persist text fields + repeatables to localStorage so candidates
   // don't lose their progress on accidental refresh / tab close.
-  // Files (resume, additionalDocs) can't go to localStorage so they
-  // stay in memory and must be re-picked on a fresh load — we show
+  // The resume file can't go to localStorage so it
+  // stays in memory and must be re-picked on a fresh load — we show
   // a small "Draft restored" badge to tell the candidate what came
   // back and what didn't.
   const DRAFT_KEY = "nb-apply-draft-v1";
@@ -183,14 +150,14 @@ export default function JobApplyPage() {
       if (!raw) return;
       const draft = JSON.parse(raw) as {
         form?: Record<string, string>;
-        skills?: string[];
-        experiences?: ExperienceEntry[];
         educations?: EducationEntry[];
         consent?: boolean;
       };
-      if (draft.form)        setForm((cur) => ({ ...draft.form, ...cur })); // URL params win
-      if (draft.skills)      setSkills(draft.skills);
-      if (draft.experiences) setExperiences(draft.experiences);
+      if (draft.form) {
+        // Skills were dropped from the form — ignore one from an old draft.
+        const { skills: _oldSkills, ...savedForm } = draft.form;
+        setForm((cur) => ({ ...savedForm, ...cur })); // URL params win
+      }
       if (draft.educations)  setEducations(draft.educations);
       if (typeof draft.consent === "boolean") setConsent(draft.consent);
       setDraftRestored(true);
@@ -211,45 +178,24 @@ export default function JobApplyPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fetch the screening question set for this job once roleId resolves.
-  // Soft-fails to an empty list — the public endpoint returns
-  // { questions: [] } on missing tables / unpublished jobs so the rest
-  // of the form keeps working.
-  useEffect(() => {
-    if (!roleId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/jobs/${roleId}/questions`, { cache: "no-store" });
-        if (!res.ok) return;
-        const json = await res.json();
-        if (cancelled) return;
-        setScreeningQuestions(Array.isArray(json?.questions) ? json.questions : []);
-      } catch { /* silent — questions block just won't render */ }
-    })();
-    return () => { cancelled = true; };
-  }, [roleId]);
-
-  // Debounced save — every change to text fields / skills / repeatable
+  // Debounced save — every change to text fields / repeatable
   // sub-forms / consent persists 500ms later. Skips files (can't be
   // serialised) and skips empty drafts on first mount.
   useEffect(() => {
     const hasContent =
       Object.values(form).some((v) => v && String(v).trim().length > 0) ||
-      skills.length > 0 ||
-      experiences.length > 0 ||
       educations.length > 0;
     if (!hasContent) return;
     const t = setTimeout(() => {
       try {
         window.localStorage.setItem(
           DRAFT_KEY,
-          JSON.stringify({ form, skills, experiences, educations, consent }),
+          JSON.stringify({ form, educations, consent }),
         );
       } catch { /* quota / private-mode — silently ignore */ }
     }, 500);
     return () => clearTimeout(t);
-  }, [form, skills, experiences, educations, consent]);
+  }, [form, educations, consent]);
 
   // Smart upload: parses the resume server-side and pre-fills the form.
   // Also stores the file as the actual resume submission so the candidate
@@ -264,17 +210,6 @@ export default function JobApplyPage() {
       setError("Resume must be a PDF, Word, RTF, ODT, TXT, or HTML file"); return;
     }
     setResume(file);
-    // Mirror the resume into the Additional Documents list so HR
-    // always sees a copy there too — candidates who only attach one
-    // file shouldn't have to upload it twice. Any extra files the
-    // candidate later adds stack on top of this mirror.
-    setAdditionalDocs((prev) => {
-      // If the same file is already first, no-op; otherwise replace
-      // the leading slot with the new resume.
-      if (prev[0]?.name === file.name && prev[0]?.size === file.size) return prev;
-      const others = prev.filter((f) => !(f.name === file.name && f.size === file.size));
-      return [file, ...others];
-    });
     setParsing(true);
     setParsedFields([]);
     setParseWarning("");
@@ -294,16 +229,8 @@ export default function JobApplyPage() {
         setForm((f) => ({ ...f, [key]: String(val) }));
         filled.push(label);
       };
-      apply("firstName",         p.firstName,         "First name");
-      apply("middleName",        p.middleName,        "Middle name");
-      apply("lastName",          p.lastName,          "Last name");
-      // Build a fallback fullName for the legacy submit handler.
-      if (p.firstName || p.lastName) {
-        setForm((f) => ({
-          ...f,
-          fullName: [p.firstName, p.middleName, p.lastName].filter(Boolean).join(" ").trim(),
-        }));
-      }
+      // The form has a single Full Name field — join the parsed parts.
+      apply("fullName", [p.firstName, p.middleName, p.lastName].filter(Boolean).join(" ").trim(), "Name");
       apply("email",             p.email,             "Email");
       apply("phone",             p.phone,             "Phone");
       apply("mobileCountryCode", p.mobileCountryCode, "Country code");
@@ -330,16 +257,6 @@ export default function JobApplyPage() {
         });
         filled.push("Education");
       }
-      // Skills — extracted as a flat string[]. Push them into the
-      // chip state AND mirror to form.skills (comma-separated) so the
-      // existing submit-time serialization picks them up.
-      if (Array.isArray(p.skills) && p.skills.length > 0) {
-        setSkills((prev) => (prev.length > 0 ? prev : p.skills));
-        if (skills.length === 0) {
-          setForm((f) => ({ ...f, skills: (p.skills as string[]).join(", ") }));
-        }
-        filled.push("Skills");
-      }
       setParsedFields(filled);
     } catch {
       // Non-fatal — the resume file is still attached, the candidate
@@ -362,45 +279,15 @@ export default function JobApplyPage() {
       try { smartInputRef.current?.closest("form")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch {}
       return;
     }
-    // Enforce required screening questions before sending the request.
-    const missing = screeningQuestions.find(
-      (q) => q.required && !(screeningAnswers[q.id] ?? "").trim(),
-    );
-    if (missing) {
-      setError(`Please answer the screening question: "${missing.text}"`);
-      return;
-    }
     setSubmitting(true);
     try {
       const fd = new FormData();
       for (const [k, v] of Object.entries(form)) fd.append(k, v);
       fd.append("resume", resume);
-      // Bundle per-job screening answers as JSON so the apply route
-      // can append them to coverLetter (no new schema column needed).
-      if (screeningQuestions.length > 0) {
-        const payload = screeningQuestions.map((q) => ({
-          questionId: q.id,
-          text:       q.text,
-          answer:     (screeningAnswers[q.id] ?? "").trim(),
-        })).filter((a) => a.answer.length > 0);
-        if (payload.length > 0) {
-          fd.append("screeningAnswers", JSON.stringify(payload));
-        }
-      }
-      // Send every selected additional doc under the same form key
-      // so the server can read them via formData.getAll(). Backend
-      // currently persists the first one — extra files are preserved
-      // in the request payload for future multi-attachment storage.
-      additionalDocs.forEach((f) => fd.append("additionalDoc", f));
-      // Serialize repeatable sub-forms into the existing text columns.
-      if (experiences.length > 0) {
-        fd.set("experienceDetails", JSON.stringify(experiences));
-      }
+      // Serialize parsed education into the existing text column.
       if (educations.length > 0) {
         fd.set("educationDetails", JSON.stringify(educations));
       }
-      // Skills already mirrored into form.skills as a comma-separated
-      // string each time the chip list changes; nothing extra here.
       const res  = await fetch("/api/jobs/apply", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Submission failed");
@@ -715,9 +602,7 @@ export default function JobApplyPage() {
 
             {/* ── Name row ─────────────────────────────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Plain label="First Name" required value={form.firstName ?? ""} onChange={(v) => { set("firstName", v); set("fullName", [v, form.middleName, form.lastName].filter(Boolean).join(" ")); }} />
-              <Plain label="Middle Name"          value={form.middleName ?? ""} onChange={(v) => { set("middleName", v); set("fullName", [form.firstName, v, form.lastName].filter(Boolean).join(" ")); }} />
-              <Plain label="Last Name"  required value={form.lastName  ?? ""} onChange={(v) => { set("lastName",  v); set("fullName", [form.firstName, form.middleName, v].filter(Boolean).join(" ")); }} />
+              <Plain label="Full Name" required value={form.fullName ?? ""} onChange={(v) => set("fullName", v)} />
               <div>
                 <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">
                   Mobile Phone<span className="text-rose-500"> *</span>
@@ -764,10 +649,12 @@ export default function JobApplyPage() {
               </div>
             </div>
 
-            {/* ── Additional documents (optional second file) ─────────── */}
-            <div>
-              <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Additional Documents</label>
-              <AdditionalDocs onChange={setAdditionalDocs} files={additionalDocs} />
+            {/* ── Links: portfolio + LinkedIn ─────────────────────────── */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* type="text" (not "url") so a link pasted without https://
+                  isn't blocked by the browser — the server adds the scheme. */}
+              <Plain label="Portfolio Link" value={form.portfolioUrl ?? ""} onChange={(v) => set("portfolioUrl", v)} placeholder="https://your-portfolio.com" />
+              <Plain label="LinkedIn Profile Link" value={form.linkedinUrl ?? ""} onChange={(v) => set("linkedinUrl", v)} placeholder="https://linkedin.com/in/yourname" />
             </div>
 
             {/* ── DOB + Experience row ─────────────────────────────────── */}
@@ -883,109 +770,6 @@ export default function JobApplyPage() {
               </div>
             )}
 
-            {/* ── Experience Details (repeatable) ──────────────────────
-                Each click of "+ Add Experience Details" appends a blank
-                card with company / role / dates / location. Trash icon
-                removes the card. Values are serialized to JSON on submit. */}
-            <div>
-              <p className="text-[13px] font-bold text-slate-800 mb-2">Experience Details</p>
-              <div className="space-y-3">
-                {experiences.map((exp, i) => (
-                  <div
-                    key={`exp-${i}`}
-                    className="relative rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:p-4 pr-9 sm:pr-4"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setExperiences(arr => arr.filter((_, j) => j !== i))}
-                      className="absolute top-3 right-3 text-slate-400 hover:text-red-500 transition-colors"
-                      aria-label="Remove experience"
-                    >
-                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" />
-                      </svg>
-                    </button>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
-                      <div>
-                        <label className="block text-[12px] font-medium text-slate-700 mb-1">Company Name</label>
-                        <input
-                          type="text"
-                          className={inputClsNoIcon}
-                          placeholder="Keka"
-                          value={exp.companyName}
-                          onChange={(e) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, companyName: e.target.value } : x))}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] font-medium text-slate-700 mb-1">Job Title</label>
-                        <input
-                          type="text"
-                          className={inputClsNoIcon}
-                          placeholder="Product Designer"
-                          value={exp.jobTitle}
-                          onChange={(e) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, jobTitle: e.target.value } : x))}
-                        />
-                      </div>
-                      <label className="sm:col-span-2 inline-flex items-center gap-2 text-[12.5px] text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={exp.currentlyWorking}
-                          onChange={(e) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, currentlyWorking: e.target.checked, dateOfRelieving: e.target.checked ? "" : x.dateOfRelieving } : x))}
-                          className="h-4 w-4 rounded border-slate-300 text-[#3b82f6] focus:ring-[#3b82f6]/30"
-                        />
-                        Currently working here
-                      </label>
-                      <div>
-                        <label className="block text-[12px] font-medium text-slate-700 mb-1">Date of Joining</label>
-                        <DatePicker
-                          value={exp.dateOfJoining}
-                          onChange={(v) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, dateOfJoining: v } : x))}
-                          className={datePickerCls}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[12px] font-medium text-slate-700 mb-1">Date of Relieving</label>
-                        {exp.currentlyWorking ? (
-                          <input
-                            type="text"
-                            disabled
-                            value="Currently working here"
-                            className={`${inputClsNoIcon} bg-slate-100 cursor-not-allowed text-slate-500 italic`}
-                          />
-                        ) : (
-                          <DatePicker
-                            value={exp.dateOfRelieving}
-                            onChange={(v) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, dateOfRelieving: v } : x))}
-                            className={datePickerCls}
-                          />
-                        )}
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[12px] font-medium text-slate-700 mb-1">Location</label>
-                        <input
-                          type="text"
-                          className={inputClsNoIcon}
-                          placeholder="Hyderabad"
-                          value={exp.location}
-                          onChange={(e) => setExperiences(arr => arr.map((x, j) => j === i ? { ...x, location: e.target.value } : x))}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {experiences.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => setExperiences([{ ...emptyExperience }])}
-                  className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-[#3b82f6] hover:text-[#2563eb] transition-colors"
-                >
-                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
-                  Add Experience Details
-                </button>
-              )}
-            </div>
-
             {/* Education Details section intentionally not rendered.
                 The `educations` state still exists in the page so the
                 resume parser can populate it on upload — the JSON
@@ -993,130 +777,6 @@ export default function JobApplyPage() {
                 column at submit time. Candidates don't see a manual
                 form; if their resume has degree info it shows up on
                 the HR side, otherwise the field stays empty. */}
-
-            {/* ── Skills (tag input) ───────────────────────────────────── */}
-            <div>
-              <p className="text-[13px] font-bold text-slate-800 mb-1.5">Skills</p>
-              <SkillsInput
-                value={skills}
-                onChange={(arr) => { setSkills(arr); set("skills", arr.join(", ")); }}
-              />
-            </div>
-
-            {/* ── Screening questions (per-job, configured by HR) ──────
-                Rendered only when the job has at least one question
-                attached via Hiring Setup → Application Form. Answers
-                are bundled into the form payload on submit. */}
-            {screeningQuestions.length > 0 && (
-              <div>
-                <p className="text-[13px] font-bold text-slate-800 mb-1">Screening questions</p>
-                <p className="text-[11.5px] text-slate-500 mb-3">
-                  A few quick questions from the hiring team.
-                </p>
-                <div className="space-y-4">
-                  {screeningQuestions.map((q) => {
-                    const value = screeningAnswers[q.id] ?? "";
-                    const setVal = (v: string) =>
-                      setScreeningAnswers((prev) => ({ ...prev, [q.id]: v }));
-                    return (
-                      <div key={q.id}>
-                        <label className="block text-[12.5px] font-semibold text-slate-800 mb-1.5">
-                          {q.text}
-                          {q.required && <span className="text-rose-500 ml-0.5">*</span>}
-                        </label>
-
-                        {q.type === "long_text" && (
-                          <textarea
-                            value={value}
-                            onChange={(e) => setVal(e.target.value)}
-                            rows={4}
-                            required={q.required}
-                            placeholder="Type your answer"
-                            className="w-full px-3 py-2 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/15 focus:border-[#3b82f6]"
-                          />
-                        )}
-
-                        {q.type === "short_text" && (
-                          <input
-                            type="text"
-                            value={value}
-                            onChange={(e) => setVal(e.target.value)}
-                            required={q.required}
-                            placeholder="Type your answer"
-                            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/15 focus:border-[#3b82f6]"
-                          />
-                        )}
-
-                        {q.type === "number" && (
-                          <input
-                            type="number"
-                            value={value}
-                            onChange={(e) => setVal(e.target.value)}
-                            required={q.required}
-                            placeholder="0"
-                            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/15 focus:border-[#3b82f6]"
-                          />
-                        )}
-
-                        {q.type === "date" && (
-                          <input
-                            type="date"
-                            value={value}
-                            onChange={(e) => setVal(e.target.value)}
-                            required={q.required}
-                            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-[#3b82f6]/15 focus:border-[#3b82f6]"
-                          />
-                        )}
-
-                        {q.type === "yes_no" && (
-                          <div className="flex items-center gap-4">
-                            {(["Yes", "No"] as const).map((opt) => (
-                              <label key={opt} className="inline-flex items-center gap-2 cursor-pointer text-[13px] text-slate-700">
-                                <input
-                                  type="radio"
-                                  name={`screen_${q.id}`}
-                                  value={opt}
-                                  checked={value === opt}
-                                  onChange={() => setVal(opt)}
-                                  required={q.required}
-                                  className="h-4 w-4 text-[#3b82f6] focus:ring-[#3b82f6]"
-                                />
-                                {opt}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === "multiple_choice" && Array.isArray(q.options) && (
-                          <div className="space-y-1.5">
-                            {q.options.map((opt) => (
-                              <label key={opt} className="flex items-center gap-2 cursor-pointer text-[13px] text-slate-700">
-                                <input
-                                  type="radio"
-                                  name={`screen_${q.id}`}
-                                  value={opt}
-                                  checked={value === opt}
-                                  onChange={() => setVal(opt)}
-                                  required={q.required}
-                                  className="h-4 w-4 text-[#3b82f6] focus:ring-[#3b82f6]"
-                                />
-                                {opt}
-                              </label>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === "file" && (
-                          <p className="text-[11.5px] text-slate-500 italic">
-                            File-type questions aren't supported in v1 — please attach the file under "Additional documents" above and mention it in another question if needed.
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             {/* ── Privacy consent ──────────────────────────────────────── */}
             <label className="flex items-start gap-2.5 cursor-pointer text-[12px] text-slate-600 leading-relaxed">
@@ -1279,134 +939,6 @@ function Plain({
         placeholder={placeholder}
         className="w-full h-10 px-3 bg-white border border-slate-200 rounded-md text-[13.5px] text-slate-800 placeholder-slate-400 transition-colors focus:outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/15 hover:border-slate-300"
       />
-    </div>
-  );
-}
-
-// Tag-style skills input — Enter or comma adds a chip; backspace on
-// empty input removes the last chip; click × on a chip to remove it.
-function SkillsInput({
-  value, onChange,
-}: {
-  value: string[]; onChange: (next: string[]) => void;
-}) {
-  const [draft, setDraft] = React.useState("");
-  const commit = (s: string) => {
-    const t = s.trim();
-    if (!t) return;
-    if (value.includes(t)) { setDraft(""); return; }
-    onChange([...value, t]);
-    setDraft("");
-  };
-  return (
-    <div className="rounded-md border border-slate-200 bg-white px-2 py-1.5 flex flex-wrap items-center gap-1.5 focus-within:border-[#3b82f6] focus-within:ring-2 focus-within:ring-[#3b82f6]/15">
-      {value.map((s) => (
-        <span key={s} className="inline-flex items-center gap-1 rounded-full bg-[#3b82f6]/10 text-[#1d4ed8] text-[12px] font-semibold px-2.5 py-0.5">
-          {s}
-          <button
-            type="button"
-            onClick={() => onChange(value.filter((v) => v !== s))}
-            className="text-[#3b82f6] hover:text-rose-600"
-            aria-label={`Remove ${s}`}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      <input
-        type="text"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commit(draft); }
-          else if (e.key === "Backspace" && !draft && value.length > 0) {
-            onChange(value.slice(0, -1));
-          }
-        }}
-        onBlur={() => commit(draft)}
-        placeholder={value.length === 0 ? "Add new skill" : ""}
-        className="flex-1 min-w-[120px] h-7 px-1 text-[13px] text-slate-800 placeholder-slate-400 bg-transparent border-none focus:outline-none"
-      />
-    </div>
-  );
-}
-
-// "+ Add attachment" tile for the optional Additional Documents slot.
-// Single file, 10 MB cap (slightly larger than the resume's 5 MB so
-// Additional documents — multi-file. Candidates can stack as many
-// supporting files as they want (portfolios, certificates, sample
-// scripts). Each file gets its own row with a remove button, and a
-// dashed "Add another" button stays visible at the bottom.
-function AdditionalDocs({
-  files, onChange,
-}: {
-  files: File[]; onChange: (next: File[]) => void;
-}) {
-  const ref = React.useRef<HTMLInputElement>(null);
-  const ALLOWED_BYTES = 10 * 1024 * 1024;
-
-  const onPick = (incoming: FileList | null) => {
-    if (!incoming) return;
-    const next: File[] = [...files];
-    for (const f of Array.from(incoming)) {
-      if (f.size > ALLOWED_BYTES) continue;
-      // Dedup by name+size so the same file isn't added twice.
-      if (next.some((e) => e.name === f.name && e.size === f.size)) continue;
-      next.push(f);
-    }
-    onChange(next);
-    if (ref.current) ref.current.value = "";
-  };
-
-  const removeAt = (i: number) => {
-    const next = files.slice();
-    next.splice(i, 1);
-    onChange(next);
-  };
-
-  return (
-    <div className="space-y-2">
-      <input
-        ref={ref}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={(e) => onPick(e.target.files)}
-      />
-
-      {files.map((file, i) => (
-        <div key={`${file.name}-${file.size}-${i}`} className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5">
-          <FileText size={16} className="text-[#3b82f6] shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-slate-800 truncate">{file.name}</p>
-            <p className="text-[11px] text-slate-500 tabular-nums">{(file.size / 1024).toFixed(0)} KB</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => removeAt(i)}
-            className="h-7 w-7 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-            title="Remove this attachment"
-          ><X size={14} /></button>
-        </div>
-      ))}
-
-      {/* "Add attachment" always visible — even after files are
-          attached — so candidates can keep stacking documents. */}
-      <button
-        type="button"
-        onClick={() => ref.current?.click()}
-        className="w-full rounded-md border-2 border-dashed border-slate-200 hover:border-[#3b82f6]/40 bg-slate-50/40 hover:bg-[#3b82f6]/[0.04] transition-colors px-4 py-3 flex items-center gap-3 text-left"
-      >
-        <div className="h-9 w-9 rounded-md bg-white border border-slate-200 flex items-center justify-center text-[#3b82f6]">
-          <Upload size={15} />
-        </div>
-        <div>
-          <p className="text-[12.5px] font-semibold text-[#3b82f6]">
-            {files.length === 0 ? "Add attachment" : "Add another attachment"}
-          </p>
-          <p className="text-[10.5px] text-slate-500">10MB max per file · pick multiple at once if you want</p>
-        </div>
-      </button>
     </div>
   );
 }

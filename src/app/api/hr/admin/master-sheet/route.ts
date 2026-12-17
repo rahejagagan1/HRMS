@@ -172,6 +172,11 @@ function rowInSalaryBrand(businessUnit: string | null | undefined, salaryBrand: 
   return businessUnit === "NB Media" || businessUnit == null;
 }
 
+// Comma-joins the non-empty parts of an address.
+function joinParts(...parts: Array<string | null | undefined>): string {
+  return parts.map((s) => (s ?? "").trim()).filter(Boolean).join(", ");
+}
+
 // Employees directory. When `includeSalary` is true the CTC / Monthly Salary
 // columns are APPENDED here (rather than emitted as a separate Salaries tab),
 // so a combined Employees+Salaries export is one sheet with no duplicated
@@ -219,6 +224,13 @@ async function addEmployeesSheet(
     { header: "Gender",         key: "gender",     width: 10 },
     { header: "Blood Group",    key: "blood",      width: 10 },
     { header: "Marital Status", key: "ms",         width: 12 },
+    // Current (correspondence) address — street lines in one cell, with
+    // city / state / pincode split out so HR can filter and sort on them.
+    { header: "Current Address", key: "addr",      width: 40 },
+    { header: "City",           key: "city",       width: 16 },
+    { header: "State",          key: "state",      width: 16 },
+    { header: "Pincode",        key: "pin",        width: 10, style: { numFmt: "@" } },
+    { header: "Permanent Address", key: "paddr",   width: 50 },
     // Salary columns — only present when the export bundles compensation.
     ...(includeSalary ? [
       { header: "Annual CTC (₹)",     key: "ctc",     width: 16, style: { numFmt: "#,##0" } },
@@ -242,6 +254,12 @@ async function addEmployeesSheet(
       wl: p?.workLocation ?? "", dob: fmtDate(p?.dateOfBirth as any),
       gender: p?.gender ?? "", blood: p?.bloodGroup ?? "",
       ms: p?.maritalStatus ?? "",
+      addr: joinParts(p?.address, p?.addressLine2),
+      city: p?.city ?? "", state: p?.state ?? "", pin: p?.addressPincode ?? "",
+      paddr: joinParts(
+        p?.permanentLine1, p?.permanentLine2, p?.permanentCity,
+        p?.permanentState, p?.permanentPincode,
+      ),
     };
     if (includeSalary) {
       // Only populate pay + bank for rows inside the viewer's salary brand scope.
