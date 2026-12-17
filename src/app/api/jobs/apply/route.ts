@@ -155,8 +155,15 @@ export async function POST(req: NextRequest) {
 
     // ── Optional fields (validated lightly) ──
     const phone        = get("phone");
-    const linkedinUrl  = get("linkedinUrl");
-    const portfolioUrl = get("portfolioUrl");
+    // Candidates often type "linkedin.com/in/…" without the scheme — add
+    // https:// so the links open from HR's candidate view. Capped length.
+    const asLink = (v: string | null) => {
+      const s = (v ?? "").trim().slice(0, 2000);
+      if (!s) return null;
+      return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    };
+    const linkedinUrl  = asLink(get("linkedinUrl"));
+    const portfolioUrl = asLink(get("portfolioUrl"));
     const rawCover     = get("coverLetter");
 
     // Per-job screening answers — bundled as JSON by the apply form

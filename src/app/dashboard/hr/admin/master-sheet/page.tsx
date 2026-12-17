@@ -50,7 +50,7 @@ type SheetDef = {
 };
 
 const SHEETS: SheetDef[] = [
-  { key: "employees",  label: "Employees",       desc: "Full directory — names, IDs, departments, roles, contact, statutory info.", icon: Users },
+  { key: "employees",  label: "Employees",       desc: "Full directory — names, IDs, departments, roles, contact, address, personal info.", icon: Users },
   { key: "attendance", label: "Attendance",      desc: "Daily clock-in/out with effective hours, status, and regularization flag.",  icon: Clock },
   { key: "leaves",     label: "Leave Balances",  desc: "Per-employee balance grid — total / used / pending / available.",            icon: Calendar },
   { key: "requests",   label: "Requests Log",    desc: "Five tabs: Leaves, WFH, On-Duty, Regularizations, Comp-Off.",                 icon: FileText },
