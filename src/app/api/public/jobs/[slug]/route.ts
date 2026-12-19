@@ -34,14 +34,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
     }
 
     const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT id, title, "publicSlug" AS slug, department, location, brand,
-              "employmentType" AS "employmentType",
-              "experienceLevel" AS "experienceLevel",
-              "salaryRange"    AS "salaryRange",
+      `SELECT title, "publicSlug" AS slug, department, location,
               description,
-              vacancies,
-              "publishedAt"    AS "publishedAt",
-              "closesAt"       AS "closesAt",
               status
          FROM "JobOpening"
         WHERE "publicSlug" = $1

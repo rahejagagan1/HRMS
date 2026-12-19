@@ -50,18 +50,10 @@ export async function GET(req: NextRequest) {
     }
 
     const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT o.id,
-              o.title,
+      `SELECT o.title,
               o."publicSlug" AS slug,
               o.department,
-              o.location,
-              o.brand,
-              o."employmentType" AS "employmentType",
-              o."experienceLevel" AS "experienceLevel",
-              o."salaryRange"    AS "salaryRange",
-              o.vacancies,
-              o."publishedAt"    AS "publishedAt",
-              o."closesAt"       AS "closesAt"
+              o.location
          FROM "JobOpening" o
         WHERE ${where}
         ORDER BY o."publishedAt" DESC NULLS LAST, o."createdAt" DESC`,
