@@ -336,7 +336,7 @@ export default async function CareersIndexPage({ searchParams }: { searchParams:
               href="#why-us"
               className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-[12.5px] font-medium text-slate-600 hover:text-slate-900 rounded-lg transition-colors"
             >Why join {meta.label}</a>
-            <ContactButton email="hrd@nbmediaproductions.com" />
+            <ContactButton email="humanresources@nbmediaproductions.com" />
           </nav>
         </div>
       </header>
@@ -622,8 +622,8 @@ export default async function CareersIndexPage({ searchParams }: { searchParams:
                 <p className="text-[15px] font-semibold text-slate-800">No open roles right now</p>
                 <p className="mt-1.5 text-[13px] text-slate-500 max-w-sm mx-auto">
                   We're between hiring cycles. Drop us your CV at{" "}
-                  <a href="mailto:hrd@nbmediaproductions.com" className="text-[#3b82f6] font-medium hover:underline">
-                    hrd@nbmediaproductions.com
+                  <a href="mailto:humanresources@nbmediaproductions.com" className="text-[#3b82f6] font-medium hover:underline">
+                    humanresources@nbmediaproductions.com
                   </a>{" "}
                   and we'll reach out when something opens up.
                 </p>

@@ -1571,7 +1571,7 @@ function JdReplaceModal({
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#3b82f6]">NB Media</p>
                     <p className="mt-1 text-[12px] sm:text-[13px] text-slate-600 leading-snug">YT Money Productions Pvt. Ltd.</p>
-                    <p className="text-[10.5px] sm:text-[11.5px] text-slate-400 leading-snug">HRD@nbmediaproductions.com · +91&nbsp;81468&nbsp;91380</p>
+                    <p className="text-[10.5px] sm:text-[11.5px] text-slate-400 leading-snug">humanresources@nbmediaproductions.com · +91&nbsp;81468&nbsp;91380</p>
                   </div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/logo.png" alt="NB Media" className="h-10 sm:h-12 w-auto shrink-0" />

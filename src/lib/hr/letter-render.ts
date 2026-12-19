@@ -79,7 +79,7 @@ async function getBrandChrome(businessUnit: string | null | undefined): Promise<
       Model Town, Main Road, Phase 2,<br/>
       Bathinda, Punjab, 151001<br/>
       <strong>Phone:</strong> 8146891380<br/>
-      <strong>Email:</strong> HRD@nbmediaproductions.com<br/>
+      <strong>Email:</strong> humanresources@nbmediaproductions.com<br/>
       <strong>CIN :</strong> U92113PB2022PTC055026`,
   };
 }
