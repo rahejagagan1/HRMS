@@ -15,6 +15,7 @@ import {
 import { dayBars, lateCutoffMinFor } from "@/lib/hr/day-rules";
 import { checkNoticePeriod } from "@/lib/hr/leave-date-rules";
 import { istMonthRange } from "@/lib/ist-date";
+import { leaveBlockedByWfh, rejectLeaveIfLater, rejectWfhAppliedAfterLeave } from "@/lib/hr/wfh-leave-clash";
 
 // After approving a HALF-day leave: if the OTHER half of the same date is
 // also covered by an approved leave, the whole day is now leave — mark it
@@ -276,6 +277,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       );
       if (conflict) return NextResponse.json({ error: conflict }, { status: 400 });
 
+      // WFH ↔ leave: moving a leave onto a WFH day is blocked too.
+      const wfhClash = await leaveBlockedByWfh(application.userId, newFrom, newTo, newReason);
+      if (wfhClash) return NextResponse.json({ error: wfhClash }, { status: 400 });
+
       const oldTotal = parseFloat(application.totalDays.toString()) || 0;
 
       try {
@@ -410,6 +415,16 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ success: true });
     }
 
+    // WFH ↔ leave, first applied wins: if a WFH on any of this leave's dates
+    // was applied BEFORE it, approving the leave instead rejects it
+    // automatically (with the reason, balance released) and tells the
+    // approver. See src/lib/hr/wfh-leave-clash.
+    if ((isDirectManager || isFinalApprover)
+        && (application.status === "pending" || application.status === "partially_approved")) {
+      const clashMsg = await rejectLeaveIfLater(application, myId);
+      if (clashMsg) return NextResponse.json({ error: clashMsg }, { status: 409 });
+    }
+
     // ── APPROVE — stage 1: manager → partially_approved ───────────────────
     if (application.status === "pending") {
       if (!isDirectManager && !isFinalApprover) return NextResponse.json({ error: "Not authorised" }, { status: 403 });
@@ -511,6 +526,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           linkUrl:  "/dashboard/hr/leaves",
           emailData: { ...leaveEmailBase, approverName, stageLabel: `Approved by (${fastPathRole} direct)`, approvalNote: approvalNote ?? undefined },
         });
+        // First applied wins: this leave is now final, so any WFH in its
+        // range that was applied AFTER it is rejected automatically.
+        await rejectWfhAppliedAfterLeave(application, myId);
         return NextResponse.json({ success: true });
       }
 
@@ -662,6 +680,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
           l1ApprovalNote: application.approvalNote ?? undefined,
         },
       });
+      // First applied wins: this leave is now final, so any WFH in its
+      // range that was applied AFTER it is rejected automatically.
+      await rejectWfhAppliedAfterLeave(application, myId);
       return NextResponse.json({ success: true });
     }
 

@@ -255,7 +255,7 @@ export function buildOfferLetterHTML(args: OfferLetterArgs & { editedBody?: stri
   const candidate = esc(args.candidateName || "Candidate Name");
   const role      = esc(args.jobRole       || "Job Role");
   const joining   = esc(fmtSlash(args.joiningDate ?? null));
-  const hrEmail   = esc(args.hrContactEmail || "HRD@nbmediaproductions.com");
+  const hrEmail   = esc(args.hrContactEmail || "humanresources@nbmediaproductions.com");
 
   return `<!doctype html>
 <html><head>
@@ -306,7 +306,7 @@ export function buildOfferLetterHTML(args: OfferLetterArgs & { editedBody?: stri
       <div>Model Town, Main Road, Phase 2,</div>
       <div>Bathinda, Punjab, 151001</div>
       <div><strong>Phone:</strong> 8146891380</div>
-      <div><strong>Email:</strong> HRD@nbmediaproductions.com</div>
+      <div><strong>Email:</strong> humanresources@nbmediaproductions.com</div>
       <div><strong>CIN:</strong> U92113PB2022PTC055026</div>
     </div>
     <div class="logo">nb<br>MEDIA</div>

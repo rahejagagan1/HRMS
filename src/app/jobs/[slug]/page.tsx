@@ -659,7 +659,7 @@ export default async function PublicJobDetailPage({ params }: { params: Promise<
                   Got questions?
                 </p>
                 <a
-                  href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent("hrd@nbmediaproductions.com")}`}
+                  href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent("humanresources@nbmediaproductions.com")}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Email the HR Department"
@@ -677,7 +677,7 @@ export default async function PublicJobDetailPage({ params }: { params: Promise<
                         sidebar column instead of being truncated to
                         "tanvi@nbmediap…". */}
                     <p className="mt-1 text-[11px] text-slate-500 leading-snug break-all group-hover:text-[#3b82f6] transition-colors">
-                      hrd@nbmediaproductions.com
+                      humanresources@nbmediaproductions.com
                     </p>
                   </div>
                   <Mail size={13} strokeWidth={2.25} className="text-slate-300 group-hover:text-[#3b82f6] transition-colors shrink-0" />
@@ -713,7 +713,7 @@ export default async function PublicJobDetailPage({ params }: { params: Promise<
           </div>
           <div className="flex items-center gap-5">
             <Link href="/jobs" className="hover:text-slate-700 transition-colors">All openings</Link>
-            <a href="mailto:careers@nbmediaproductions.com" className="hover:text-slate-700 transition-colors inline-flex items-center gap-1"><Mail size={11} /> careers</a>
+            <a href="mailto:humanresources@nbmediaproductions.com" className="hover:text-slate-700 transition-colors inline-flex items-center gap-1"><Mail size={11} /> careers</a>
           </div>
         </footer>
       </main>
@@ -803,7 +803,7 @@ function JdHtmlPanel({
             YT Money Productions Pvt. Ltd.
           </p>
           <p className="text-[10.5px] sm:text-[11.5px] text-slate-400 leading-snug">
-            HRD@nbmediaproductions.com · +91&nbsp;81468&nbsp;91380
+            humanresources@nbmediaproductions.com · +91&nbsp;81468&nbsp;91380
           </p>
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}

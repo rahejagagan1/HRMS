@@ -12,7 +12,7 @@ Registered Office: 1st Floor, 209, NB Media,
 Model Town, Main Road, Phase 2,
 Bathinda, Punjab, 151001
 Phone: 8146891380
-Email: HRD@nbmediaproductions.com
+Email: humanresources@nbmediaproductions.com
 CIN: U92113PB2022PTC055026
 
 [NB MEDIA LOGO — top-right]

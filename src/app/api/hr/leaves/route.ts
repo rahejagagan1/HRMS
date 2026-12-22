@@ -14,6 +14,7 @@ import {
 } from "@/lib/hr/short-leave";
 import { dayBars } from "@/lib/hr/day-rules";
 import { istMonthRange } from "@/lib/ist-date";
+import { leaveBlockedByWfh } from "@/lib/hr/wfh-leave-clash";
 
 // GET /api/hr/leaves — list leave applications
 export async function GET(req: NextRequest) {
@@ -420,6 +421,11 @@ export async function POST(req: NextRequest) {
       subjectShift?.shift ? dayBars(from, subjectShift.shift as any).half : null,
     );
     if (conflict) return NextResponse.json({ error: conflict }, { status: 400 });
+
+    // WFH ↔ leave: no leave (any shape) on a date that already has a live
+    // WFH. See src/lib/hr/wfh-leave-clash.
+    const wfhClash = await leaveBlockedByWfh(subjectUserId, from, to, reason);
+    if (wfhClash) return NextResponse.json({ error: wfhClash }, { status: 400 });
 
     // Every leave starts as "pending" — including HR applying on behalf
     // of someone else. The on-behalf path used to auto-approve, but HR

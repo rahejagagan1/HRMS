@@ -79,7 +79,7 @@ async function getBrandChrome(businessUnit: string | null | undefined): Promise<
       Model Town, Main Road, Phase 2,<br/>
       Bathinda, Punjab, 151001<br/>
       <strong>Phone:</strong> 8146891380<br/>
-      <strong>Email:</strong> HRD@nbmediaproductions.com<br/>
+      <strong>Email:</strong> humanresources@nbmediaproductions.com<br/>
       <strong>CIN :</strong> U92113PB2022PTC055026`,
   };
 }
@@ -269,6 +269,16 @@ function resolveLetterDate(raw: string | Date | null | undefined): Date {
   return Number.isNaN(d.getTime()) ? new Date() : d;
 }
 
+/** A per-letter date override typed by HR (YYYY-MM-DD) → Date at UTC
+ *  midnight (same shape as the DB date columns), or null when blank /
+ *  invalid so the caller falls back to the stored value. */
+function overrideDate(raw: string | null | undefined): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(raw ?? "").trim());
+  if (!m) return null;
+  const d = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 function resolvePlaceholder(
   fullKey: string,
   ctx: {
@@ -303,9 +313,13 @@ function resolvePlaceholder(
       // fallback; blank prints blank so HR notices and fixes the RBAC row.
       if (field === "JobTitle")        return u?.designation?.label || "";
       if (field === "Department")      return p?.department || "";
-      if (field === "DateJoined")      return fmtDate(p?.joiningDate);
+      // DateJoined / LastWorkingDay: HR can override these for ONE letter
+      // from the template page (custom values DateJoinedOverride /
+      // LastWorkingDayOverride, YYYY-MM-DD). Render-only — never written
+      // back to the profile or the exit record.
+      if (field === "DateJoined")      return fmtDate(overrideDate(ctx.customFields?.DateJoinedOverride) ?? p?.joiningDate);
       if (field === "ResignationDate") return fmtDate(ex?.resignationDate);
-      if (field === "LastWorkingDay")  return fmtDate(ex?.lastWorkingDay);
+      if (field === "LastWorkingDay")  return fmtDate(overrideDate(ctx.customFields?.LastWorkingDayOverride) ?? ex?.lastWorkingDay);
       if (field === "ProbationEndDate")return fmtDate(p?.probationEndDate);
       break;
     case "EmployeeCustomFields":

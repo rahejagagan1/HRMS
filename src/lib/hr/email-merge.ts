@@ -107,7 +107,7 @@ export async function resolveTemplate(ctx: Context): Promise<Resolved> {
 
   // 2a. Static defaults
   vars.company = "NB Media";
-  vars.hr_email = "hr@nbmediaproductions.com";
+  vars.hr_email = "humanresources@nbmediaproductions.com";
 
   // 2b. Template-stored links (assignment_link, drive_folder, etc.)
   if (t.links && typeof t.links === "object") {

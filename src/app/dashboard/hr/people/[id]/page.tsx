@@ -31,6 +31,7 @@ import { isWorkingDay } from "@/lib/hr/shift-working-days";
 import EditProfilePanel from "@/components/hr/EditProfilePanel";
 import EmployeeFinancesPanel from "@/components/hr/EmployeeFinancesPanel";
 import EmployeeLeavePanel from "@/components/hr/EmployeeLeavePanel";
+import EmployeeWfhPanel from "@/components/hr/EmployeeWfhPanel";
 import SelectField from "@/components/ui/SelectField";
 import HandoffSection from "@/components/hr/HandoffSection";
 import type { PickerUser } from "@/components/hr/EmployeePicker";
@@ -373,7 +374,8 @@ export default function EmployeeDetailPage() {
   }, [searchParamsObj?.get("tab")]);
   // Sub-view inside the Attendance tab: the employee's clock-in/log panel,
   // or a read-only mirror of their personal Leave page (balances + history).
-  const [attendanceView, setAttendanceView] = useState<"attendance" | "leave">("attendance");
+  // "wfh" is shown only to Gagan's developer account (not HR, not the CEO).
+  const [attendanceView, setAttendanceView] = useState<"attendance" | "leave" | "wfh">("attendance");
   const [teamQuery, setTeamQuery] = useState("");
   // Header kebab popover (HR-admin only). "Initiate Offboarding" pushes
   // to the offboard page with this user pre-selected; "Apply Leave"
@@ -413,6 +415,7 @@ export default function EmployeeDetailPage() {
   // employees' profiles via the people detail page. Includes ceo / dev /
   // special_access / role=admin / hr_manager.
   const isHRAdmin = canViewAsHRAdmin(me);
+  const viewerIsGaganDev = isGaganDeveloper(me?.email);
   const canEdit = isHRAdmin;
   // Salary visibility (Finances tab, Compensation section inside Edit
   // Profile) is narrower than HR-admin: only HR Manager / CEO / developer.
@@ -1246,23 +1249,35 @@ export default function EmployeeDetailPage() {
                     shows the same balances + history the employee sees on
                     their own leave page, read-only. Non-HR viewers (the
                     employee themselves, their direct manager) only get the
-                    Attendance panel. */}
-                {isHRAdmin && (
-                  <div className="mb-5 inline-flex rounded-lg border border-slate-200 overflow-hidden">
-                    {(["attendance", "leave"] as const).map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => setAttendanceView(v)}
-                        className={`h-8 px-4 text-[12.5px] font-semibold transition-colors ${
-                          attendanceView === v ? "bg-[#008CFF] text-white" : "text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        {v === "attendance" ? "Attendance" : "Leave"}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                    Attendance panel. WFH (allowance + request history) is
+                    added for Gagan's developer account only. */}
+                {(() => {
+                  // WFH sub-view: Gagan's developer account ONLY (by email,
+                  // see src/lib/gagan-dev) — hidden from HR and the CEO. The
+                  // API behind it enforces the same gate.
+                  const views: Array<"attendance" | "leave" | "wfh"> = [
+                    "attendance",
+                    ...(isHRAdmin ? (["leave"] as const) : []),
+                    ...(viewerIsGaganDev ? (["wfh"] as const) : []),
+                  ];
+                  if (views.length < 2) return null;
+                  return (
+                    <div className="mb-5 inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                      {views.map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setAttendanceView(v)}
+                          className={`h-8 px-4 text-[12.5px] font-semibold transition-colors ${
+                            attendanceView === v ? "bg-[#008CFF] text-white" : "text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {v === "attendance" ? "Attendance" : v === "leave" ? "Leave" : "WFH"}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {/* Attendance counting toggle — visible to developers
                     and to orgLevel="hr_manager" users (the HR tier).
                     Flipping OFF stops attendance from being counted /
@@ -1275,7 +1290,9 @@ export default function EmployeeDetailPage() {
                 {(me?.isDeveloper === true || me?.orgLevel === "hr_manager") && (
                   <AttendanceCountingToggle userId={userId} userName={user.name} />
                 )}
-                {isHRAdmin && attendanceView === "leave" ? (
+                {viewerIsGaganDev && attendanceView === "wfh" ? (
+                  <EmployeeWfhPanel userId={userId} userName={user.name} />
+                ) : isHRAdmin && attendanceView === "leave" ? (
                   <EmployeeLeavePanel userId={userId} userName={user.name} />
                 ) : (
                   <EmployeeTimePanel
@@ -1290,7 +1307,7 @@ export default function EmployeeDetailPage() {
                     shiftStartTime={user.shift?.startTime ?? null}
                     shiftEndTime={user.shift?.endTime ?? null}
                     shiftBreakMinutes={user.shift?.breakMinutes ?? null}
-                    viewerIsGaganDev={isGaganDeveloper(me?.email)}
+                    viewerIsGaganDev={viewerIsGaganDev}
                   />
                 )}
               </section>
