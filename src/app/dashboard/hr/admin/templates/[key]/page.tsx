@@ -231,6 +231,7 @@ function TemplateEditorPageInner({ params }: { params: Promise<{ key: string }> 
         "WorkingDays", "LossOfPayDays", "DaysInMonth", "BonusAmount", "FnFAmount", "BankAccount", "BankIFSC",
         "Bank", "PANNumber", "AnnualPackage", "PaymentMode", "EnablePf",
         "ProfessionalTax", "SalaryType",
+        "DateJoinedOverride", "LastWorkingDayOverride",
       ];
       setCustomValues((curr) => {
         const next = { ...curr };
@@ -375,6 +376,12 @@ function TemplateEditorPageInner({ params }: { params: Promise<{ key: string }> 
             : String((Number(s?.professionalTax) || 0) > 0 ? Number(s.professionalTax) : 200),
           // Salary type drives the intern vs regular exit-statement layout.
           SalaryType:    salaryType ?? undefined,
+          // Joining date / last working day printed on the letter. Picked
+          // from the profile and the exit record; HR may edit them for this
+          // letter only — they are sent as render values and never saved
+          // back to the employee (see letter-render.ts overrideDate).
+          DateJoinedOverride:     p?.joiningDate ? String(p.joiningDate).slice(0, 10) : undefined,
+          LastWorkingDayOverride: activeExit?.lastWorkingDay ? String(activeExit.lastWorkingDay).slice(0, 10) : undefined,
         };
         setCustomValues((curr) => {
           // On EMPLOYEE CHANGE we always OVERWRITE the profile-
@@ -438,6 +445,9 @@ function TemplateEditorPageInner({ params }: { params: Promise<{ key: string }> 
   }
 
   const cats = Array.isArray(tpl.customFields) ? tpl.customFields : [];
+  // Show the per-letter date editors only on templates that print them.
+  const usesDateJoined     = (tpl.bodyHtml ?? "").includes("EmployeeJobInfo.DateJoined");
+  const usesLastWorkingDay = (tpl.bodyHtml ?? "").includes("EmployeeJobInfo.LastWorkingDay");
 
   // Ready to preview/generate? Employee mode needs a pick; manual mode
   // needs at least a name + email (email is the later match key).
@@ -714,6 +724,38 @@ function TemplateEditorPageInner({ params }: { params: Promise<{ key: string }> 
                     Leave blank to use today's date. Pick a date to back/post-date the letter.
                   </p>
                 </div>
+                {/* Joining date / last working day for THIS letter only.
+                    Auto-picked from the employee; edits change the
+                    document, never the employee's profile or exit record. */}
+                {(usesDateJoined || usesLastWorkingDay) && (
+                  <div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {usesDateJoined && (
+                        <div>
+                          <label className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">Joining date</label>
+                          <DateField
+                            value={customValues.DateJoinedOverride ?? ""}
+                            onChange={(v) => { setCustomValues((s) => ({ ...s, DateJoinedOverride: v })); setPreview(null); }}
+                            className="mt-1 w-full"
+                          />
+                        </div>
+                      )}
+                      {usesLastWorkingDay && (
+                        <div>
+                          <label className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">Last working date</label>
+                          <DateField
+                            value={customValues.LastWorkingDayOverride ?? ""}
+                            onChange={(v) => { setCustomValues((s) => ({ ...s, LastWorkingDayOverride: v })); setPreview(null); }}
+                            className="mt-1 w-full"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Auto-filled from the employee. Edits apply to this letter only — the employee's record is not changed.
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
