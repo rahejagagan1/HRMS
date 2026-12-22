@@ -13,6 +13,7 @@
 // Auto-hides:
 //   • jobs whose closesAt is in the past
 //   • jobs not in status='published' (drafts / on-hold / closed)
+//   • jobs that are not starred (isPriority = false)
 //
 // CORS: `Access-Control-Allow-Origin: *` is intentionally wide here —
 // only published-job metadata leaves through this endpoint, and we
@@ -44,7 +45,10 @@ export async function GET(req: NextRequest) {
     const brand = (searchParams.get("brand") || "").toLowerCase();
 
     const params: any[] = [];
-    let where = `o."status" = 'published' AND (o."closesAt" IS NULL OR o."closesAt" > NOW())`;
+    // Only STARRED (isPriority) published jobs go to the website — HR
+    // picks which openings the careers page lists by starring them in
+    // the Jobs tab.
+    let where = `o."status" = 'published' AND o."isPriority" = true AND (o."closesAt" IS NULL OR o."closesAt" > NOW())`;
     if (brand && ["nb_media", "yt_labs"].includes(brand)) {
       params.push(brand); where += ` AND o."brand" = $${params.length}`;
     }
