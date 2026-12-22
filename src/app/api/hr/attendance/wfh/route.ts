@@ -12,6 +12,9 @@ import { assertSameBrandOrSuperAdmin } from "@/lib/hr/cross-brand-guard";
 import { isSingleStageApprovalEmployee } from "@/lib/hr/single-stage-approval";
 import { isHRAdmin } from "@/lib/access";
 import { brandScopeUserWhere } from "@/lib/hr/brand-scope";
+import {
+  datesWithLiveLeave, wfhBlockedByLeave, rejectWfhIfLater, rejectLeavesAppliedAfterWfh,
+} from "@/lib/hr/wfh-leave-clash";
 
 export const dynamic = "force-dynamic";
 
@@ -259,8 +262,24 @@ export async function POST(req: NextRequest) {
         .filter((r) => !COMPLEMENTS.has(`${newSeg}|${segOf(r.reason)}`))
         .map((r) => r.date.toISOString().slice(0, 10)),
     );
-    const daysToCreate = targetDays.filter((d) => !blockedKeys.has(d.toISOString().slice(0, 10)));
+    // WFH ↔ leave: a day that already carries a live leave (any shape) can't
+    // also take a WFH — see src/lib/hr/wfh-leave-clash.
+    const leaveKeys = await datesWithLiveLeave(subjectUserId, targetDays, reason);
+    const daysToCreate = targetDays.filter((d) => {
+      const k = d.toISOString().slice(0, 10);
+      return !blockedKeys.has(k) && !leaveKeys.has(k);
+    });
     if (daysToCreate.length === 0) {
+      if (leaveKeys.size > 0 && !isRange) {
+        const msg = await wfhBlockedByLeave(subjectUserId, targetDays[0], reason);
+        return NextResponse.json({ error: msg }, { status: 409 });
+      }
+      if (leaveKeys.size > 0 && blockedKeys.size === 0) {
+        return NextResponse.json(
+          { error: "Every selected day already has a leave request. 2 attendance requests (WFH and leave) can't be applied for the same day." },
+          { status: 409 },
+        );
+      }
       const halfClash = newSeg !== "full" && existing.some((r) => segOf(r.reason) === newSeg);
       return NextResponse.json(
         {
@@ -299,9 +318,11 @@ export async function POST(req: NextRequest) {
     const rangeLabel = isRange
       ? `${fmt(fromIst)} – ${fmt(toIst)}`
       : fmt(fromIst);
-    const skippedNote = blockedKeys.size > 0
-      ? ` (skipped ${blockedKeys.size} day(s) that already had WFH)`
-      : "";
+    const skippedParts = [
+      blockedKeys.size > 0 ? `${blockedKeys.size} day(s) that already had WFH` : null,
+      leaveKeys.size > 0 ? `${leaveKeys.size} day(s) that already had leave` : null,
+    ].filter(Boolean);
+    const skippedNote = skippedParts.length > 0 ? ` (skipped ${skippedParts.join(" and ")})` : "";
 
     // Structured emailData so the WFH email mirrors leave / on-duty —
     // Reason block = just the typed reason, Date / From-To shows the
@@ -372,7 +393,7 @@ export async function POST(req: NextRequest) {
     // Backwards-compat shape for the single-day path; range returns a list.
     return NextResponse.json(
       isRange
-        ? { created, skipped: Array.from(blockedKeys) }
+        ? { created, skipped: Array.from(new Set([...blockedKeys, ...leaveKeys])).sort() }
         : created[0],
       { status: 201 },
     );
@@ -469,6 +490,12 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json(await prisma.wFHRequest.findUnique({ where: { id } }));
     }
 
+    // WFH ↔ leave, first applied wins: if a leave on this date was applied
+    // BEFORE this WFH, approving it instead rejects it automatically (with
+    // the reason) and tells the approver. See src/lib/hr/wfh-leave-clash.
+    const clashMsg = await rejectWfhIfLater(record, myId);
+    if (clashMsg) return NextResponse.json({ error: clashMsg }, { status: 409 });
+
     // ── APPROVE STAGE 1 — manager → partially_approved ─────────────
     // Skipped for the fast-path (YT Labs, or a CEO / HR Manager approving):
     // fall through to the finaliser so their L1 click also completes L2.
@@ -549,6 +576,10 @@ export async function PUT(req: NextRequest) {
     // else: no clock-in yet → no attendance row is seeded. The approved
     // WFHRequest is the record of permission; the day is completed by the
     // employee actually clocking in and working their required hours.
+
+    // First applied wins: this WFH is now final, so any leave on the same
+    // date that was applied AFTER it is rejected automatically.
+    await rejectLeavesAppliedAfterWfh(record, myId);
 
     // L1 approver lookup so the final email lists manager + finaliser.
     const l1Approver = record.approvedById
