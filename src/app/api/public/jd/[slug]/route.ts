@@ -16,6 +16,19 @@ import { resolve, basename, extname } from "node:path";
 
 export const dynamic = "force-dynamic";
 
+// Public and read-only, so any site may fetch it.
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin":  "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+};
+
+const JD_FRAME_ANCESTORS =
+  "frame-ancestors 'self' https://nbmediaproductions.com https://*.nbmediaproductions.com https://ytlpro.com https://*.ytlpro.com";
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 const MIME_BY_EXT: Record<string, string> = {
   ".pdf":  "application/pdf",
   ".doc":  "application/msword",
@@ -91,15 +104,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       // simple; the JD is small and read from disk per request.
       "Cache-Control": "no-store, must-revalidate",
       "X-Content-Type-Options": "nosniff",
-      // Allow same-origin framing so /jobs/[slug] can <iframe> this
-      // response. Setting these here (vs. only in next.config.mjs)
-      // ensures route-handler headers win — the global (.*) rule
-      // also sets X-Frame-Options: DENY and Next.js MERGES the two,
-      // which causes Chrome/Brave to reject the iframe with "refused
-      // to connect". Route-handler headers replace the config ones,
-      // so the public JD viewer works.
-      "X-Frame-Options":          "SAMEORIGIN",
-      "Content-Security-Policy":  "frame-ancestors 'self'",
+      // Framing: this app's /jobs/[slug] page and the company websites
+      // may show the JD inside their pages. No X-Frame-Options here —
+      // it can't list several sites, and frame-ancestors overrides it.
+      // Keep in step with the /api/public/jd rule in next.config.mjs,
+      // which wins over these headers when both set the same key.
+      "Content-Security-Policy":  JD_FRAME_ANCESTORS,
+      ...CORS_HEADERS,
     },
   });
 }

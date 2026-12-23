@@ -88,7 +88,6 @@ const nextConfig = {
                 source: "/(.*)",
                 headers: [
                     { key: "X-Content-Type-Options", value: "nosniff" },
-                    { key: "X-Frame-Options",         value: "DENY" },
                     { key: "X-XSS-Protection",        value: "1; mode=block" },
                     { key: "Referrer-Policy",         value: "strict-origin-when-cross-origin" },
                     {
@@ -102,15 +101,22 @@ const nextConfig = {
                 ],
             },
             {
-                // The public-JD streamer is embedded inside an
-                // <iframe> on /jobs/[slug] so applicants can preview
-                // the JD without downloading. Override the global
-                // X-Frame-Options: DENY to allow same-origin
-                // framing for this endpoint only.
+                // Block framing everywhere except the public JD
+                // streamer, which must send no X-Frame-Options at all
+                // (a later rule can't remove a header, only replace it).
+                source: "/((?!api/public/jd/).*)",
+                headers: [
+                    { key: "X-Frame-Options", value: "DENY" },
+                ],
+            },
+            {
+                // The public-JD streamer is embedded in an <iframe> on
+                // /jobs/[slug] and on the company websites so applicants
+                // can preview the JD without downloading. Keep in step
+                // with JD_FRAME_ANCESTORS in src/app/api/public/jd/[slug]/route.ts.
                 source: "/api/public/jd/:slug*",
                 headers: [
-                    { key: "X-Frame-Options",      value: "SAMEORIGIN" },
-                    { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+                    { key: "Content-Security-Policy", value: "frame-ancestors 'self' https://nbmediaproductions.com https://*.nbmediaproductions.com https://ytlpro.com https://*.ytlpro.com" },
                 ],
             },
             {
@@ -157,6 +163,17 @@ const nextConfig = {
                     { key: "Access-Control-Allow-Headers", value: "Content-Type, Authorization" },
                 ],
             },
+            // Public, read-only careers feed + JD files: any website may
+            // read them. These come after the /api rule above so they win
+            // (config headers also win over the route handlers' own).
+            ...["/api/public/jobs", "/api/public/jobs/:slug*", "/api/public/jd/:slug*"].map((source) => ({
+                source,
+                headers: [
+                    { key: "Access-Control-Allow-Origin",  value: "*" },
+                    { key: "Access-Control-Allow-Methods", value: "GET, OPTIONS" },
+                    { key: "Access-Control-Allow-Headers", value: "Content-Type" },
+                ],
+            })),
         ];
     },
 };

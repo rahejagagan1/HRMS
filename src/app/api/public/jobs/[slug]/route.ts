@@ -12,6 +12,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { appUrl } from "@/lib/email/transport";
+import { PUBLIC_JOB_COLUMNS, PUBLIC_JOB_WHERE, toPublicJob } from "@/lib/hiring/public-job";
 
 export const dynamic = "force-dynamic";
 
@@ -34,22 +36,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
     }
 
     const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT title, "publicSlug" AS slug, department, location,
-              description,
-              status
-         FROM "JobOpening"
-        WHERE "publicSlug" = $1
-          AND status = 'published'
-          AND ("closesAt" IS NULL OR "closesAt" > NOW())
+      `SELECT ${PUBLIC_JOB_COLUMNS}
+         FROM "JobOpening" o
+        WHERE o."publicSlug" = $1
+          AND ${PUBLIC_JOB_WHERE}
         LIMIT 1`,
       slug,
     );
-    const job = rows[0];
-    if (!job) {
+    const row = rows[0];
+    if (!row) {
       return NextResponse.json({ error: "Job not found or no longer accepting applications" },
         { status: 404, headers: CORS_HEADERS });
     }
 
+    // Same fields as each item of /api/public/jobs; `status` kept for
+    // callers that read it (always "published" here).
+    const job = { ...toPublicJob(row, appUrl()), status: "published" };
     return NextResponse.json({ job }, { headers: CORS_HEADERS });
   } catch (e: any) {
     console.error("[GET /api/public/jobs/[slug]] failed:", e);
