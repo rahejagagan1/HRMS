@@ -15,17 +15,22 @@
 //   • jobs not in status='published' (drafts / on-hold / closed)
 //
 // Each job carries `isPriority` (true = starred by HR in the Jobs tab),
-// `description`, the full JD (`jd` + `jdFormat` "html" | "text"), the
-// uploaded JD file link (`jdFileUrl`) and the apply form link (`applyUrl`).
+// employmentType, experience, salary (left out when HR gave none),
+// openings, closesAt, `description`, the full JD (`jd` + `jdFormat`
+// "html" | "text"), the uploaded JD file link (`jdFileUrl`) and the
+// apply form link (`applyUrl`). Shape lives in src/lib/hiring/public-job.ts.
 //
 // CORS: `Access-Control-Allow-Origin: *` is intentionally wide here —
 // only published-job metadata leaves through this endpoint, and we
 // want the company website to be able to fetch it without a server-
-// side proxy. If you ever add private fields, lock this down.
+// side proxy. If you ever add private fields, lock this down. The
+// same headers are also set in next.config.mjs, whose /api rule would
+// otherwise override these.
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { appUrl } from "@/lib/email/transport";
+import { PUBLIC_JOB_COLUMNS, PUBLIC_JOB_WHERE, toPublicJob } from "@/lib/hiring/public-job";
 
 export const dynamic = "force-dynamic";
 
@@ -51,22 +56,13 @@ export async function GET(req: NextRequest) {
     const params: any[] = [];
     // Every published job is sent; `isPriority` (the star in the Jobs
     // tab) tells the website which openings HR wants to highlight.
-    let where = `o."status" = 'published' AND (o."closesAt" IS NULL OR o."closesAt" > NOW())`;
+    let where = PUBLIC_JOB_WHERE;
     if (brand && ["nb_media", "yt_labs"].includes(brand)) {
       params.push(brand); where += ` AND o."brand" = $${params.length}`;
     }
 
     const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT o.title,
-              o."publicSlug" AS slug,
-              o.department,
-              o.location,
-              o."isPriority",
-              o.description,
-              o."jdText",
-              o."jdFileUrl",
-              o."updatedAt",
-              o.id
+      `SELECT ${PUBLIC_JOB_COLUMNS}
          FROM "JobOpening" o
         WHERE ${where}
         ORDER BY o."isPriority" DESC, o."publishedAt" DESC NULLS LAST, o."createdAt" DESC`,
@@ -79,26 +75,7 @@ export async function GET(req: NextRequest) {
         // Only published jobs leak through this endpoint, but be
         // defensive — never return a job without a slug, since the
         // detail-page URL would be broken otherwise.
-        jobs: rows.filter((r) => r.slug).map((r) => {
-          const jd = typeof r.jdText === "string" && r.jdText.trim() ? r.jdText : null;
-          const rev = r.updatedAt ? new Date(r.updatedAt).getTime() : 0;
-          return {
-            title:       r.title,
-            slug:        r.slug,
-            department:  r.department,
-            location:    r.location,
-            isPriority:  r.isPriority,
-            description: r.description ?? null,
-            // Full job description as HR edited it. Most jobs store HTML
-            // (rich-text editor); older ones plain text — jdFormat says which.
-            jd,
-            jdFormat:    jd ? (/<[a-z][a-z0-9]*[\s>/]/i.test(jd) ? "html" : "text") : null,
-            // Uploaded JD file (PDF/DOC), served inline by /api/public/jd.
-            jdFileUrl:   r.jdFileUrl ? `${base}/api/public/jd/${encodeURIComponent(r.slug)}?v=${rev}` : null,
-            // Same apply form the /jobs/[slug] page links to.
-            applyUrl:    `${base}/jobs/apply?role=${r.id}`,
-          };
-        }),
+        jobs: rows.filter((r) => r.slug).map((r) => toPublicJob(r, base)),
       },
       { headers: CORS_HEADERS },
     );

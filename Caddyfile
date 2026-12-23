@@ -176,10 +176,13 @@ studio.nbmedia.co.in {
     # Security headers
     header {
         X-Content-Type-Options nosniff
-        X-Frame-Options DENY
         Referrer-Policy strict-origin-when-cross-origin
         -Server
     }
+    # No X-Frame-Options on the public JD files, so the company
+    # websites can show them in-page (the app sends frame-ancestors).
+    @not_public_jd not path /api/public/jd/*
+    header @not_public_jd X-Frame-Options DENY
 
     # Cache static assets
     @static {
