@@ -112,11 +112,15 @@ export default function Sidebar() {
         // YT Labs CEO is locked to a HR-carved allowlist. Apply the
         // brand restriction before any other rule so a role bypass
         // (isCeo / isAdmin) can't accidentally re-grant access.
-        if (isYtLabsCeo && !YT_CEO_NAV_ALLOWED.has(label)) return false;
+        // Exception: Feedback stays when it carries the Exit survey inbox
+        // (developers / CEO / HR managers see both brands' surveys).
+        if (isYtLabsCeo && !YT_CEO_NAV_ALLOWED.has(label) && !(label === "Feedback" && showExitSurveyInboxLink)) return false;
         // Brand-wide: Feedback is hidden for ALL YT Labs users (not just the
         // CEO). NB Media users + role bypasses unaffected. This brand gate is
         // orthogonal to the permission migration below and always applies.
-        if (label === "Feedback" && !canUseFeedback(user)) return false;
+        // Exception: YT Labs CEO / HR managers keep it for the Exit survey
+        // inbox only — the NB Unplugged links inside stay NB Media-only.
+        if (label === "Feedback" && !canUseFeedback(user) && !showExitSurveyInboxLink) return false;
         // Menu items are otherwise gated purely by designation permissions
         // now — the old per-user tabAllowed/keyMap catalog layer is replaced
         // by the can()-backed helper flags below (ceoOnly / managersOnly /
@@ -497,6 +501,7 @@ export default function Sidebar() {
                                         onMouseEnter={handleFeedbackMouseEnter}
                                         onMouseLeave={handleFeedbackMouseLeave}
                                     >
+                                        {canUseFeedback(user) && (
                                         <Link
                                             href="/dashboard/feedback"
                                             className={cn(
@@ -511,7 +516,8 @@ export default function Sidebar() {
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                             </svg>
                                         </Link>
-                                        {showFeedbackInboxLink && (
+                                        )}
+                                        {showFeedbackInboxLink && canUseFeedback(user) && (
                                         <Link
                                             href="/dashboard/feedback_inbox"
                                             className={cn(
