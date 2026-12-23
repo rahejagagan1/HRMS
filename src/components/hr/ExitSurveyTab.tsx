@@ -40,9 +40,18 @@ function answered(v: any) {
   return v !== undefined && v !== null && String(v).trim() !== "";
 }
 
-export default function ExitSurveyTab({ userId }: { userId: number }) {
-  const { data, isLoading } = useSWR<{ view: any }>(`/api/hr/exit-survey?userId=${userId}`, fetcher);
-  const view = data?.view ?? null;
+/** `view` (optional): an already-loaded survey (Exit Survey inbox) — skips
+ *  the per-user fetch. Without it the component loads by `userId`. */
+export default function ExitSurveyTab({ userId, view: givenView }: {
+  userId: number;
+  view?: { lastWorkingDay: string | null; exitType: string | null; submittedAt: string | null; answers: Record<string, any> | null };
+}) {
+  const { data, isLoading: loadingFetch } = useSWR<{ view: any }>(
+    givenView ? null : `/api/hr/exit-survey?userId=${userId}`,
+    fetcher,
+  );
+  const view = givenView ?? data?.view ?? null;
+  const isLoading = !givenView && loadingFetch;
 
   if (isLoading) {
     return <div className="flex items-center gap-2 py-8 text-slate-400"><Loader2 className="animate-spin" size={16} /> Loading…</div>;

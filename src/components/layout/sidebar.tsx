@@ -8,6 +8,7 @@ import { useState, useEffect, useRef, useCallback, type MutableRefObject, type R
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { canViewFeedbackInbox } from "@/lib/feedback-inbox-access";
+import { canViewExitSurveyInbox } from "@/lib/exit-survey-inbox-access";
 import { canUseFeedback, isAdmin as isAdminFn, isHRAdmin as isHRAdminFn, canSeeReports as canSeeReportsFn, canViewAllBrands } from "@/lib/access";
 import { can } from "@/lib/permissions/can";
 import { canUseMissingFields } from "@/lib/missing-fields/access";
@@ -83,7 +84,10 @@ export default function Sidebar() {
     //     /api/hr/people/<self>'s `assets` field).
     // No more "You don't have access" dead-end for employees.
     const showAssetsTab = true;
-    const showFeedbackSubmenu = canViewFeedbackInbox(user);
+    const showFeedbackInboxLink   = canViewFeedbackInbox(user);
+    // Exit survey inbox — developers, CEO and HR managers only.
+    const showExitSurveyInboxLink = canViewExitSurveyInbox(user);
+    const showFeedbackSubmenu     = showFeedbackInboxLink || showExitSurveyInboxLink;
 
     // Tab-permission overrides — the caller's personal map from
     // UserTabPermission, with protected roles getting `true` everywhere.
@@ -349,7 +353,8 @@ export default function Sidebar() {
     const isFeedbackFormActive = pathname === "/dashboard/feedback";
     const isFeedbackInboxActive =
         pathname === "/dashboard/feedback_inbox" || pathname.startsWith("/dashboard/feedback_inbox/");
-    const isFeedbackNavActive = isFeedbackFormActive || isFeedbackInboxActive;
+    const isExitSurveyInboxActive = pathname.startsWith("/dashboard/exit_survey_inbox");
+    const isFeedbackNavActive = isFeedbackFormActive || isFeedbackInboxActive || isExitSurveyInboxActive;
 
     // Find the index where Report should be inserted (before Admin)
     const adminIndex = visibleItems.findIndex((item) => item.label === "Admin");
@@ -506,6 +511,7 @@ export default function Sidebar() {
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                             </svg>
                                         </Link>
+                                        {showFeedbackInboxLink && (
                                         <Link
                                             href="/dashboard/feedback_inbox"
                                             className={cn(
@@ -520,6 +526,23 @@ export default function Sidebar() {
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                             </svg>
                                         </Link>
+                                        )}
+                                        {showExitSurveyInboxLink && (
+                                        <Link
+                                            href="/dashboard/exit_survey_inbox"
+                                            className={cn(
+                                                "flex items-center justify-between px-4 py-2 text-sm transition-all duration-150",
+                                                isExitSurveyInboxActive
+                                                    ? "bg-[#eef4fb] font-medium text-[#1f3b57]"
+                                                    : "text-[#34495e] hover:bg-[#dde4ec] hover:text-[#1f3b57]"
+                                            )}
+                                        >
+                                            <span className="truncate">Exit survey inbox</span>
+                                            <svg className="w-3.5 h-3.5 opacity-40 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                                            </svg>
+                                        </Link>
+                                        )}
                                     </div>,
                                     document.body
                                 )}
