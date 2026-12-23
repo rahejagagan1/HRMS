@@ -13,7 +13,8 @@
 // Auto-hides:
 //   • jobs whose closesAt is in the past
 //   • jobs not in status='published' (drafts / on-hold / closed)
-//   • jobs that are not starred (isPriority = false)
+//
+// Each job carries `isPriority` (true = starred by HR in the Jobs tab).
 //
 // CORS: `Access-Control-Allow-Origin: *` is intentionally wide here —
 // only published-job metadata leaves through this endpoint, and we
@@ -45,10 +46,9 @@ export async function GET(req: NextRequest) {
     const brand = (searchParams.get("brand") || "").toLowerCase();
 
     const params: any[] = [];
-    // Only STARRED (isPriority) published jobs go to the website — HR
-    // picks which openings the careers page lists by starring them in
-    // the Jobs tab.
-    let where = `o."status" = 'published' AND o."isPriority" = true AND (o."closesAt" IS NULL OR o."closesAt" > NOW())`;
+    // Every published job is sent; `isPriority` (the star in the Jobs
+    // tab) tells the website which openings HR wants to highlight.
+    let where = `o."status" = 'published' AND (o."closesAt" IS NULL OR o."closesAt" > NOW())`;
     if (brand && ["nb_media", "yt_labs"].includes(brand)) {
       params.push(brand); where += ` AND o."brand" = $${params.length}`;
     }
@@ -57,10 +57,11 @@ export async function GET(req: NextRequest) {
       `SELECT o.title,
               o."publicSlug" AS slug,
               o.department,
-              o.location
+              o.location,
+              o."isPriority"
          FROM "JobOpening" o
         WHERE ${where}
-        ORDER BY o."publishedAt" DESC NULLS LAST, o."createdAt" DESC`,
+        ORDER BY o."isPriority" DESC, o."publishedAt" DESC NULLS LAST, o."createdAt" DESC`,
       ...params,
     );
 
