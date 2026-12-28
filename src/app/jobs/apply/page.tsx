@@ -653,14 +653,14 @@ export default function JobApplyPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* type="text" (not "url") so a link pasted without https://
                   isn't blocked by the browser — the server adds the scheme. */}
-              <Plain label="Portfolio Link" value={form.portfolioUrl ?? ""} onChange={(v) => set("portfolioUrl", v)} placeholder="https://your-portfolio.com" />
-              <Plain label="LinkedIn Profile Link" value={form.linkedinUrl ?? ""} onChange={(v) => set("linkedinUrl", v)} placeholder="https://linkedin.com/in/yourname" />
+              <Plain label="Portfolio Link" required value={form.portfolioUrl ?? ""} onChange={(v) => set("portfolioUrl", v)} placeholder="https://your-portfolio.com" />
+              <Plain label="LinkedIn Profile Link" required value={form.linkedinUrl ?? ""} onChange={(v) => set("linkedinUrl", v)} placeholder="https://linkedin.com/in/yourname" />
             </div>
 
             {/* ── DOB + Experience row ─────────────────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Date of Birth</label>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Date of Birth<span className="text-rose-500"> *</span></label>
                 <CalendarField
                   value={form.dateOfBirth ?? ""}
                   onChange={(v) => set("dateOfBirth", v)}
@@ -670,11 +670,11 @@ export default function JobApplyPage() {
                 />
               </div>
               <div>
-                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Experience (in years)</label>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Experience (in years)<span className="text-rose-500"> *</span></label>
                 <div className="flex gap-2 items-center">
                   <div className="flex-1 min-w-0 relative">
                     <input
-                      type="number" min={0} max={60}
+                      type="number" min={0} max={60} required
                       className={inputClsNoIcon.replace("h-11", "h-10") + " pr-14"}
                       value={form.experienceYears ?? ""}
                       onChange={(e) => set("experienceYears", e.target.value)}
@@ -725,16 +725,16 @@ export default function JobApplyPage() {
             {/* ── Available + Preferred Location ──────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Available To Join (in days)</label>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Available To Join (in days)<span className="text-rose-500"> *</span></label>
                 <input
-                  type="number" min={0} max={365}
+                  type="number" min={0} max={365} required
                   className={inputClsNoIcon.replace("h-11", "h-10")}
                   value={form.availableToJoinDays ?? ""}
                   onChange={(e) => set("availableToJoinDays", e.target.value)}
                 />
               </div>
               <div>
-                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Preferred Location</label>
+                <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Preferred Location<span className="text-rose-500"> *</span></label>
                 <SelectField
                   value={form.preferredLocation ?? ""}
                   onChange={(v) => set("preferredLocation", v)}
@@ -746,7 +746,7 @@ export default function JobApplyPage() {
             </div>
 
             {/* ── Current Location ─────────────────────────────────────── */}
-            <Plain label="Current Location" value={form.currentLocation ?? ""} onChange={(v) => set("currentLocation", v)} />
+            <Plain label="Current Location" required value={form.currentLocation ?? ""} onChange={(v) => set("currentLocation", v)} />
 
             {/* ── Hidden Applying-For dropdown — stays visible only when
                 we don't already know the role from ?role=…. Keeps the
@@ -881,7 +881,7 @@ function SalaryField({
 }) {
   return (
     <div>
-      <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">{label}</label>
+      <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">{label}<span className="text-rose-500"> *</span></label>
       {/* Mobile: 2-row layout — currency + amount on top, frequency
           below full-width. Desktop: single inline row. Stops the
           amount input from getting squeezed into 60px on phones. */}
@@ -896,7 +896,7 @@ function SalaryField({
         <div className="relative flex-1 min-w-[140px]">
           <IndianRupee size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
-            type="number" min={0}
+            type="number" min={0} required
             className="w-full h-11 pl-10 pr-3.5 bg-white border border-slate-200 rounded-lg text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/15 hover:border-slate-300 transition-colors"
             value={amount}
             onChange={(e) => onAmount(e.target.value)}

@@ -73,6 +73,26 @@ export async function POST(req: NextRequest) {
     if (!fullName)     return NextResponse.json({ error: "Full name is required" },  { status: 400 });
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
                        return NextResponse.json({ error: "A valid email is required" }, { status: 400 });
+    // Every field on the form is compulsory. The dropdowns and date picker
+    // can't use the browser's own required check, so this is what stops them.
+    const REQUIRED: [string, string][] = [
+      ["phone", "Mobile phone"],
+      ["gender", "Gender"],
+      ["portfolioUrl", "Portfolio link"],
+      ["linkedinUrl", "LinkedIn profile link"],
+      ["dateOfBirth", "Date of birth"],
+      ["experienceYears", "Experience"],
+      ["currentSalary", "Current salary"],
+      ["expectedSalary", "Expected salary"],
+      ["availableToJoinDays", "Available to join"],
+      ["preferredLocation", "Preferred location"],
+      ["currentLocation", "Current location"],
+    ];
+    const missing = REQUIRED.filter(([k]) => !get(k)).map(([, label]) => label);
+    const resumeFile = form.get("resume");
+    if (!(resumeFile instanceof File) || resumeFile.size === 0) missing.push("Resume");
+    if (missing.length > 0)
+      return NextResponse.json({ error: `Please fill in: ${missing.join(", ")}` }, { status: 400 });
 
     // fetchOpening tries the wider column set first (with the new
     // allowReapplyDays column) and falls back to the legacy shape on
