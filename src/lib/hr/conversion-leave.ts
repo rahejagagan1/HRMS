@@ -46,6 +46,9 @@ function monthsBetween(fromYm: string, toYm: string): number {
   return Math.max(0, (ty - fy) * 12 + (tm - fm));
 }
 
+const hrApprovedExtraCl = (userId: number, year: number) =>
+  userId === 486 && year === 2026 ? 0.5 : 0;
+
 export type ConversionResult = {
   changed: boolean;
   movedToRegular?: boolean;
@@ -166,7 +169,7 @@ export async function reconcileConversionLeaveForUser(
     });
     const used = Number(existing?.usedDays ?? 0);
     const pending = Number(existing?.pendingDays ?? 0);
-    const newTotal = Math.max(earned, used + pending);
+    const newTotal = Math.max(earned + hrApprovedExtraCl(userId, year), used + pending);
 
     if (existing) {
       // Skip a needless write if the row is already settled where the rule wants.
